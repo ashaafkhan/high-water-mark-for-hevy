@@ -60,8 +60,11 @@ const slowCoverage = (lift: Lift, t: number) => ({
 
 function slowState(lift: Lift, workouts: Workout[], t: number): string {
   const days = distinctDays(lift.marks.filter(m => m.t <= t).map(m => m.t));
-  const last = days.at(-1);
-  if (!last) return 'charting';
+  if (days.length === 0) return 'charting';
+  // A lift done without a weight is still done.
+  const bare = workouts.filter(w => w.exercises.some(e => (e.templateId ?? e.title) === (lift.key.startsWith('title:') ? lift.title : lift.key)
+    && e.sets.some(s => s.type !== 'warmup' && !s.kg && s.reps))).map(w => Date.parse(w.start)).filter(s => s <= t);
+  const last = [...days, ...distinctDays(bare)].sort().at(-1)!;
   const training = distinctDays(workouts.map(w => Date.parse(w.start)).filter(s => s <= t)).filter(d => d >= last);
   const trained = training.slice(1).reduce((sum, d, i) => sum + Math.min(14, daysApart(training[i]!, d)), 0);
   if (trained >= 60) return 'retired';
@@ -86,11 +89,7 @@ describe('against brute force', () => {
     }
   });
 
-  // Only lifters whose every session has a mapped lift: a Coast cannot date the others.
-  it.each(cast.filter(([, workouts]) => {
-    const mapped = new Set(engine.buildCoast(workouts).lifts.flatMap(l => l.marks.map(m => m.workoutId)));
-    return workouts.length > 0 && workouts.every(w => mapped.has(w.id));
-  }))('%s: states', (_, workouts) => {
+  it.each(cast.filter(([, workouts]) => workouts.length > 0))('%s: states', (_, workouts) => {
     const coast = engine.buildCoast(workouts);
     const lifts = coast.lifts.filter((__, i) => i % Math.ceil(coast.lifts.length / 20) === 0);
     for (const t of times(coast.firstT, coast.lastT + 70 * DAY, 15)) {
@@ -172,6 +171,21 @@ describe('liftState', () => {
   it('still retires for someone who only ever trains every 20 days', () => {
     const coast = engine.buildCoast([...benchOn(0, 20, 40), ...every(60, 200, 20).map(row)]);
     expect(insights.liftState(liftOf(coast, 'Bench'), coast, at(200))).toBe('retired');
+  });
+  it('counts training with nothing on a map', () => {
+    const run = (d: number) => workout(`run${d}`, at(d), { title: 'Treadmill', templateId: null, sets: [set(null, null, { km: 5, sec: 1500 })] });
+    const coast = engine.buildCoast([...benchOn(0, 3, 6), ...every(8, 90, 2).map(run)]);
+    expect([64, 66, 90].map(d => insights.liftState(liftOf(coast, 'Bench'), coast, at(d)))).toEqual(['resting', 'retired', 'retired']);
+  });
+  it('does not retire a lift that is still done without a weight', () => {
+    const bare = (d: number) => workout(`p${d}`, at(d), { title: 'Pull Up', templateId: null, sets: [set(null, 8), set(0, 7)] });
+    const coast = engine.buildCoast([workout('w0', at(0), exercise('Pull Up', [10, 5])), workout('w3', at(3), exercise('Pull Up', [10, 5])), workout('w6', at(6), exercise('Pull Up', [10, 5])), ...every(9, 60, 3).map(bare), ...every(63, 180, 3).map(row)]);
+    const lift = liftOf(coast, 'Pull Up');
+    expect(lift.bare).toHaveLength(18);
+    expect([5, 6, 100, 119, 120].map(d => insights.liftState(lift, coast, at(d)))).toEqual(['charting', 'active', 'resting', 'resting', 'retired']);
+    expect(insights.lastDone(lift, at(100))).toBe(at(60));
+    expect(insights.lastDone(lift, at(7))).toBe(at(6));
+    expect(insights.lastDone(lift, at(-1))).toBeNull();
   });
   it('retires a lift tried once long ago', () => {
     const coast = engine.buildCoast([...benchOn(0), ...every(0, 90, 3).map(row)]);

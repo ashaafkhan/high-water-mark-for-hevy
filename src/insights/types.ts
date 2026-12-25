@@ -46,7 +46,9 @@ export type Lead =
 export interface Insights {
   /** Twice the lift's usual gap between training days before t, clamped to 14 to 28 days. */
   tideWindow(lift: Lift, t: number): number;
-  /** Retired: not done for 60+ days while the lifter kept training. Resting: outside its tide window. Charting: fewer than 3 training days. */
+  /** The last time a lift was done by `t`, with a weight or without. Null when it had never been on a map by then. */
+  lastDone(lift: Lift, t: number): number | null;
+  /** Retired: not done for 60+ days, with a weight or without, while the lifter kept training. Resting: outside its tide window. Charting: fewer than 3 training days. */
   liftState(lift: Lift, coast: Coast, t: number): LiftState;
   breaks(workouts: Workout[], now: number): Break[];
   coverage(lift: Lift, t: number): Coverage;
