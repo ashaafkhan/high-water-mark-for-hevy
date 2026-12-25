@@ -5,5 +5,5 @@
     "strict": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true, "noUnusedParameters": true,
     "skipLibCheck": true, "noEmit": true, "resolveJsonModule": true, "allowImportingTsExtensions": true
   },
-  "include": ["src", "api", "tests", "vite.config.ts"]
+  "include": ["src", "api", "tests", "scripts", "vite.config.ts"]
 }

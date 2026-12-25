@@ -47,6 +47,7 @@ The sample works without any settings. To connect Hevy accounts, copy `.env.exam
 npm test         unit tests
 npm run e2e      browser tests
 npm run build    type check and production build
+npm run share    the preview picture of shared links, from the sample
 ```
 
 ## How it is made
@@ -61,6 +62,7 @@ TypeScript and Vite with no interface framework. Maps are drawn on canvas and po
 | `src/poster` | Draws the posters |
 | `src/app` | Pages, timeline and wording |
 | `src/data` | Reading, saving and clearing workouts in the browser |
+| `scripts` | Writes the pages for search engines and shared links, the preview picture and the sample |
 | `api` | Sign-in and the read-only connection to Hevy |
 
 ## Limits
