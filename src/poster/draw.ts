@@ -68,6 +68,8 @@ export class Sheet {
   }
 
   boxPath(b: Box): string { return `M${this.n(b.x)} ${this.n(b.y)}h${this.n(b.w)}v${this.n(b.h)}h${this.n(-b.w)}z`; }
+  /** The same box drawn the other way round, which cuts it out of the one around it. */
+  holePath(b: Box): string { return `M${this.n(b.x)} ${this.n(b.y)}v${this.n(b.h)}h${this.n(b.w)}v${this.n(-b.h)}z`; }
 
   measure(text: string, { face = 'sans', size, track }: Pick<Lettering, 'face' | 'size' | 'track'>): number {
     const s = clean(text);

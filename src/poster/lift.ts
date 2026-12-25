@@ -1,10 +1,12 @@
 // One lift as a sheet chart: weight along the foot, reps up the side, the title on ground never reached.
 // With a moment, the same chart is led by one set of one session.
-import type { Coast, Corner, Lift, Units, Workout } from '../types';
+import { bestLine, onlyTypos } from '../app/words';
+import type { Coast, Corner, Lift, Mark, Units, Workout } from '../types';
 import { Sheet, stairs, type Box, type Step } from './draw';
-import { dateText, dayOf, liftFacts, momentFacts, plural, tidelines, weightText, windowText, type LiftFacts, type Moment, type MomentFacts } from './facts';
+import { dateText, dayOf, liftFacts, momentFacts, linesSince, plural, tidelines, weightText, windowText, LATELY, type LiftFacts, type Moment, type MomentFacts } from './facts';
 import type { Faces } from './fonts';
-import { PALETTES, SPECS, frame, hasRose, key, rhumbs, rose, recordHasLand, roseEnd, roseNotes, tideRecord, water, waterKey, type Kind, type Palette, type Request } from './furniture';
+import { PALETTES, SPECS, frame, hasRose, key, rhumbs, rose, recordHasLand, roseEnd, roseNotes, tideRecord, water, waterKey, type KeyEntry, type Kind, type Palette, type Request } from './furniture';
+import { nameLines, openGround, type Grid, type Ground, type LineName, type NamedLine } from './place';
 
 interface Design {
   /** Room under the weight scale for the key and the tide record. */
@@ -16,7 +18,7 @@ interface Design {
 const DESIGNS: Record<Kind, Design> = {
   story: { foot: 296, strip: 178, pad: 36, top: 96, titleSizes: [104, 92, 80, 68, 56], titleLines: 3, note: 27, rose: 158, scale: 22, maxRow: 64, maxSounding: 27, minSounding: 10, date: 20, key: 20, tidelines: 3, points: 260,
     moment: { top: 92, name: [84, 74, 64, 54, 46], hero: [236, 212, 188, 164, 140, 112, 86], note: 34 } },
-  square: { foot: 158, strip: 100, pad: 28, top: 46, titleSizes: [74, 66, 58, 50, 42], titleLines: 2, note: 23, rose: 98, scale: 19, maxRow: 48, maxSounding: 22, minSounding: 9, date: 17, key: 17.5, tidelines: 2, points: 260,
+  square: { foot: 184, strip: 100, pad: 28, top: 46, titleSizes: [74, 66, 58, 50, 42], titleLines: 2, note: 23, rose: 98, scale: 19, maxRow: 48, maxSounding: 22, minSounding: 9, date: 17, key: 17.5, tidelines: 2, points: 260,
     moment: { top: 46, name: [58, 52, 46, 40, 34], hero: [150, 134, 118, 102, 84], note: 25 } },
   print: { foot: 830, strip: 300, pad: 90, top: 110, titleSizes: [270, 240, 210, 180, 150], titleLines: 3, note: 62, rose: 390, scale: 46, maxRow: 150, maxSounding: 58, minSounding: 18, date: 40, key: 38, tidelines: 4, points: 700,
     moment: { top: 160, name: [220, 195, 170, 145, 120], hero: [640, 570, 500, 430, 360, 290], note: 84 } },
@@ -58,29 +60,34 @@ export function liftPoster(faces: Faces, lift: Lift, coast: Coast, workouts: Wor
   for (let reps = 5; yOf(reps) > map.y; reps += 5) fives.push(reps);
   sheet.lines(fives.map(r => [map.x, yOf(r), map.x + map.w, yOf(r)]), { stroke: colours.ink, 'stroke-width': 0.8 * u, opacity: 0.16 });
 
-  let sounded: 'numbers' | 'dots' = 'numbers';
+  let sounded: Sounded = 'numbers';
+  let named: NamedLine[] = [];
+  let openNamed = false;
+  const ends = facts && !moment ? tidelines(lift, t, design.tidelines) : [];
   if (facts) {
     const mark = steps(facts.mark);
+    const counts = countsOf(sheet, facts, moment, design, grid);
+    const capped = (heights: number[]) => heights.map(h => Math.min(h, MAX_REPS + 1));
+    const ground = { grid, mark: capped(facts.mark), avoid: counts.boxes, size: design.date, thick: 6 * u, measure: (text: string) => sheet.measure(text, { size: design.date }) };
+    if (!moment) named = nameLines(ends.map(line => ({ ...line, heights: capped(line.heights) })), ground);
     sheet.clip(sheet.boxPath({ ...map, y: yOf(MAX_REPS), h: base - yOf(MAX_REPS) }), () => {
       const shape = stairs(sheet, mark, base, -1, radius, true);
       sheet.path(shape, { fill: land });
       water(sheet, colours, steps(facts.tide), base, -1, radius, 9 * u, 1.5 * u);
       if (moment?.kind === 'new') sheet.clip(shape, () => sheet.path(taken(sheet, mark, steps(moment.before), base), { fill: colours.accent }));
-      const dashes = [[2, 4], [8, 4], [14, 4], [14, 4, 2, 4]].slice(-design.tidelines);
-      if (!moment) tidelines(lift, t, design.tidelines).forEach((line, i) => {
-        sheet.path(stairs(sheet, steps(line.heights), base, -1, radius, false),
-          { fill: 'none', stroke: colours.ink, 'stroke-width': 1.4 * u, 'stroke-dasharray': dashes[i]!.map(d => d * u).join(' '), opacity: 0.8 });
-      });
+      drawLines(sheet, colours, named, grid, radius, u);
       sheet.path(stairs(sheet, mark, base, -1, radius, false), { fill: 'none', stroke: colours.ink, 'stroke-width': 4.4 * u, 'stroke-linejoin': 'round' });
     });
-    sounded = soundings(sheet, colours, facts, moment, design, grid);
-    if (!moment) tidelineLabels(sheet, colours, facts, t, design, grid, land);
-    cornerDates(sheet, colours, facts, moment, design, grid);
+    sounded = counts.kind;
+    soundings(sheet, colours, facts, moment, design, grid, counts);
+    for (const name of new Set(named.map(line => line.name))) nameLine(sheet, colours, facts, name, design.date, land);
+    const dates = cornerDates(sheet, colours, facts, moment, design, grid);
+    openNamed = nameOpenGround(sheet, colours, { ...ground, avoid: dates }, facts, header.end, design);
   }
 
   header.draw();
   borderScale(sheet, colours, lift, design, request, { ...grid, band, bar }, u);
-  foot(sheet, colours, lift, facts, moment, workouts, request, design, sounded, { x: map.x, y: base + bar + band, w: map.w, h: design.foot }, u);
+  foot(sheet, colours, lift, facts, moment, workouts, request, design, { sounded, lines: named.length, since: linesSince(lift, t, ends), only: named[0]?.label ?? '', openNamed }, { x: map.x, y: base + bar + band, w: map.w, h: design.foot }, u);
 
   const words = describe(lift, facts, moment, t, units);
   return sheet.finish(spec.size, words.title, words.text);
@@ -99,14 +106,14 @@ export function liftWords(lift: Lift, coast: Coast, asked: Request, wanted?: Mom
   return describe(lift, facts, moment, request.t, request.units);
 }
 
-function chartHeader(sheet: Sheet, colours: Palette, lift: Lift, facts: LiftFacts | null, design: Design, map: Box, roseAt: { x: number; y: number; r: number }, { t, units, caption }: Request): Header {
+function chartHeader(sheet: Sheet, colours: Palette, lift: Lift, facts: LiftFacts | null, design: Design, map: Box, roseAt: { x: number; y: number; r: number }, { kind, t, units, caption, summary }: Request): Header {
   const { note, top } = design;
   const left = map.x + design.pad;
   const [trained, newGround] = [facts?.trained ?? new Set<number>(), facts?.newGround ?? new Set<number>()];
   const dated = hasRose(trained);
   const textWidth = (dated ? roseAt.x - design.rose : map.x + map.w) - design.pad - left;
   const title = sheet.fit(lift.title, textWidth, design.titleLines, design.titleSizes, 'bold');
-  const notes = headerNotes(facts, t, units).flatMap(n => sheet.wrap(n.text, textWidth, 2, { face: n.face, size: note }).map(text => ({ ...n, text })));
+  const notes = headerNotes(facts, t, units, bestLine(lift, t, units, summary), kind, summary?.typos).flatMap(n => sheet.wrap(n.text, textWidth, 2, { face: n.face, size: note }).map(text => ({ ...n, text })));
   const captionLines = caption ? sheet.wrap(caption, textWidth, 2, { face: 'slant', size: note }) : [];
   const titleTop = map.y + top + note * 0.55;
   const notesTop = titleTop + title.size * 0.92 * title.lines.length + note * 0.75;
@@ -181,64 +188,91 @@ function taken(sheet: Sheet, now: Step[], before: Step[], base: number): string 
   return d;
 }
 
+/** The same warning as beside the best sets. */
+const doubted = (lift: Lift, corner: Corner, t: number, typos: Mark[] = []) => (onlyTypos(lift, corner, t, typos) ? ' (possible typo)' : '');
+
 interface Note { text: string; face: 'sans' | 'slant'; accent?: boolean }
-function headerNotes(facts: LiftFacts | null, t: number, units: Request['units']): Note[] {
+function headerNotes(facts: LiftFacts | null, t: number, units: Request['units'], best: string, kind: Kind, typos: Mark[] = []): Note[] {
   if (!facts) return [{ text: `Nothing logged by ${dateText(t)}.`, face: 'slant' }];
   const { days, firstT, lastT, latest } = facts;
   const span = dayOf(firstT) === dayOf(lastT) ? dateText(firstT) : `${dateText(firstT)} to ${dateText(lastT)}`;
-  const notes: Note[] = [{ text: `${plural(days, 'training day')}, ${span}`, face: 'slant' }];
-  if (facts.state === 'retired') notes.push({ text: `Retired. Last done ${dateText(lastT)}`, face: 'sans' });
+  const notes: Note[] = [{ text: best, face: 'slant' }];
+  // The square has room for one of the two.
+  if (kind !== 'square') notes.push({ text: `${plural(days, 'training day')}${facts.mixed ? ' with weight' : ''}, ${span}`, face: 'slant' });
+  if (facts.state === 'retired') notes.push({ text: `Retired. Last done ${dateText(facts.lastDone)}`, face: 'sans' });
   const over = facts.soundings.reduce((n, s) => n + (s.reps > MAX_REPS ? s.sets : 0), 0);
   if (over) notes.push({ text: `${plural(over, 'set')} of more than ${MAX_REPS} reps not drawn`, face: 'sans' });
-  if (latest) notes.push({ text: `Latest new ground: ${weightText(latest.corner.kg, units)} ${units} \u00d7 ${latest.corner.reps}, ${dateText(latest.t)}`, face: 'sans', accent: true });
+  if (latest) notes.push({ text: `Latest new ground: ${weightText(latest.corner.kg, units)} ${units} \u00d7 ${latest.corner.reps}, ${dateText(latest.t)}${doubted(facts.lift, latest.corner, t, typos)}`, face: 'sans', accent: true });
   return notes;
 }
 
-interface Grid { map: Box; base: number; row: number; column: number }
+type Sounded = 'numbers' | 'dots';
+/** How the counts are written, how large, and the room they take. */
+interface Counts { kind: Sounded; size: number; boxes: Box[] }
 
-/** How many sets were logged at each weight and rep count. Dots stand in when the cells are too small to read. */
-function soundings(sheet: Sheet, colours: Palette, facts: LiftFacts, moment: MomentFacts | null, design: Design, { map, base, row, column }: Grid): 'numbers' | 'dots' {
-  const size = Math.min(design.maxSounding, row * 0.78, column * 0.5);
+const spotAt = ({ map, base, row, column }: Grid, at: { column: number; reps: number }) => ({ x: map.x + (at.column + 0.5) * column, y: base - (at.reps - 0.5) * row });
+const dotOf = ({ row, column }: Grid, sets: number) => Math.min(row, column) * Math.min(0.46, 0.16 + 0.05 * Math.sqrt(sets));
+const drawn = (facts: LiftFacts) => facts.soundings.filter(s => s.reps <= MAX_REPS);
+
+/** Dots stand in when the cells are too small to read. */
+function countsOf(sheet: Sheet, facts: LiftFacts, moment: MomentFacts | null, design: Design, grid: Grid): Counts {
+  const size = Math.min(design.maxSounding, grid.row * 0.78, grid.column * 0.5);
   // A moment is about one set, so the rest may be dots sooner than on the lift's own chart.
-  const numbers = size >= design.minSounding * (moment ? 1.3 : 1);
-  for (const { column: c, reps, sets, wet } of facts.soundings) {
-    if (reps > MAX_REPS) continue;
-    const [x, y] = [map.x + (c + 0.5) * column, base - (reps - 0.5) * row];
-    const onNew = moment?.kind === 'new' && reps > moment.before[c]!;
+  const kind = size >= design.minSounding * (moment ? 1.3 : 1) ? 'numbers' : 'dots';
+  const boxes = drawn(facts).map(s => {
+    const { x, y } = spotAt(grid, s);
+    const [w, h] = kind === 'numbers' ? [sheet.measure(String(s.sets), { face: 'bold', size }), size * 0.7] : [dotOf(grid, s.sets) * 2, dotOf(grid, s.sets) * 2];
+    return { x: x - w / 2, y: y - h / 2, w, h };
+  });
+  return { kind, size, boxes };
+}
+
+/** How many sets were logged at each weight and rep count. */
+function soundings(sheet: Sheet, colours: Palette, facts: LiftFacts, moment: MomentFacts | null, design: Design, grid: Grid, { kind, size }: Counts) {
+  for (const { column, reps, sets, wet } of drawn(facts)) {
+    const { x, y } = spotAt(grid, { column, reps });
+    const onNew = moment?.kind === 'new' && reps > moment.before[column]!;
     const fill = onNew ? colours.pale : wet ? colours.waterInk : colours.shoreInk;
     const ringed = moment ?? facts.latest;
-    if (ringed?.column === c && ringed.corner.reps === reps) {
+    if (ringed?.column === column && ringed.corner.reps === reps) {
       sheet.circle(x, y, Math.max(size * 0.78, design.minSounding * 0.8), { fill: 'none', stroke: onNew ? colours.pale : moment ? colours.ink : colours.accent, 'stroke-width': size * 0.13 });
     }
-    if (numbers) sheet.text(String(sets), x, y + size * 0.35, { face: 'bold', size, fill, anchor: 'middle' });
-    else sheet.circle(x, y, Math.min(row, column) * Math.min(0.46, 0.16 + 0.05 * Math.sqrt(sets)), { fill });
-  }
-  return numbers ? 'numbers' : 'dots';
-}
-
-/** Names of the older lines, written up the last fall of each, or along the first level stretch when the fall is short. */
-function tidelineLabels(sheet: Sheet, colours: Palette, facts: LiftFacts, t: number, design: Design, { map, base, row, column }: Grid, land: string) {
-  const used: number[] = [];
-  for (const { label, heights } of tidelines(facts.lift, t, design.tidelines).reverse()) {
-    const last = heights.findLastIndex(h => h > 0);
-    const x = map.x + (last + 1) * column;
-    const size = design.date;
-    const width = sheet.measure(label, { size });
-    if (heights[last]! * row < width + size || used.some(other => Math.abs(other - x) < size * 1.4)) {
-      const [level, across] = [heights[0]!, Math.ceil((width + size) / column)];
-      const free = (level + 1) * row < map.h && heights.slice(0, across).every(h => h === level) && across <= heights.length
-        && !facts.soundings.some(s => s.column < across && s.reps > level && (s.reps - 1 - level) * row < size * 1.3);
-      if (free) sheet.text(label, map.x + size * 0.5, base - level * row - size * 0.35, { size, fill: colours.ink, halo: facts.tide[0]! > level ? colours.deep : facts.mark[0]! > level ? land : colours.land });
-      continue;
-    }
-    used.push(x);
-    const at = Math.min(x, map.x + map.w - size);
-    sheet.text(label, at + size * 0.35, base - size * 0.6, { size, fill: colours.ink, rotate: -90, halo: facts.tide[last]! > 0 ? colours.deep : land });
+    if (kind === 'numbers') sheet.text(String(sets), x, y + size * 0.35, { face: 'bold', size, fill, anchor: 'middle' });
+    else sheet.circle(x, y, dotOf(grid, sets), { fill });
   }
 }
 
-/** The day each corner of the high-water mark was set, written on the dry side where there is room. */
-function cornerDates(sheet: Sheet, colours: Palette, facts: LiftFacts, moment: MomentFacts | null, design: Design, { map, base, row, column }: Grid) {
+/** The year ends, oldest with the shortest dashes, each interrupted where its name stands. */
+function drawLines(sheet: Sheet, colours: Palette, named: NamedLine[], { map, base, row, column }: Grid, radius: number, u: number) {
+  if (named.length === 0) return;
+  const dashes = [[2, 4], [8, 4], [14, 4], [14, 4, 2, 4]].slice(-named.length);
+  const holes = [...new Set(named.map(line => line.name.box))].map(box => sheet.holePath(box)).join('');
+  sheet.clip(sheet.boxPath(map) + holes, () => named.forEach(({ heights }, i) => {
+    const steps = heights.map((h, c) => ({ x0: map.x + c * column, x1: map.x + (c + 1) * column, h: h * row }));
+    sheet.path(stairs(sheet, steps, base, -1, radius, false),
+      { fill: 'none', stroke: colours.ink, 'stroke-width': 1.4 * u, 'stroke-dasharray': dashes[i]!.map(d => d * u).join(' '), opacity: 0.8 });
+  }));
+}
+
+function nameLine(sheet: Sheet, colours: Palette, facts: LiftFacts, { text, x, y, upright, under }: LineName, size: number, land: string) {
+  const halo = facts.tide[under.column]! >= under.reps ? colours.deep : land;
+  const [across, down] = upright ? [size * 0.35, 0] : [0, size * 0.35];
+  sheet.text(text, x + across, y + down, { size, fill: colours.ink, anchor: 'middle', halo, rotate: upright ? -90 : undefined });
+}
+
+/** Writes "never done" where it is true and there is room. Returns whether it did. */
+function nameOpenGround(sheet: Sheet, colours: Palette, ground: Ground, facts: LiftFacts, top: number, design: Design): boolean {
+  // Sets past the top of the chart are not drawn, so nothing is said about the ground up there.
+  if (facts.mark[0]! > MAX_REPS) return false;
+  const size = design.note * 1.1;
+  const text = 'never done';
+  const spot = openGround({ ...ground, size, measure: words => sheet.measure(words, { face: 'slant', size }) }, text, top);
+  if (spot) sheet.text(text, spot.x, spot.y + size * 0.3, { face: 'slant', size, fill: colours.soft, anchor: 'middle', halo: colours.land });
+  return spot !== null;
+}
+
+/** The day each corner of the high-water mark was set, written on the dry side where there is room. Returns the room they take. */
+function cornerDates(sheet: Sheet, colours: Palette, facts: LiftFacts, moment: MomentFacts | null, design: Design, { map, base, row, column }: Grid): Box[] {
   const size = design.date;
   const taken: Box[] = [];
   const clear = (b: Box) => b.x >= map.x && b.x + b.w <= map.x + map.w - size * 0.3
@@ -262,6 +296,7 @@ function cornerDates(sheet: Sheet, colours: Palette, facts: LiftFacts, moment: M
       break;
     }
   }
+  return taken;
 }
 
 /** Black and white bars on all four sides. They are the axes: one bar per weight, one per five reps. */
@@ -301,9 +336,37 @@ function borderScale(sheet: Sheet, colours: Palette, lift: Lift, design: Design,
   if (row * 4 > size * 2.4) sheet.text('reps', sides[0]! + middle, base - 7 * row, { ...word, rotate: -90 });
 }
 
-function foot(sheet: Sheet, colours: Palette, lift: Lift, facts: LiftFacts | null, moment: MomentFacts | null, workouts: Workout[], request: Request, design: Design, sounded: 'numbers' | 'dots', box: Box, u: number) {
+/** What the chart turned out to hold. `only` dates the first dashed line. */
+interface Shown { sounded: Sounded; lines: number; /** The first year drawn, when older lines are left out. */ since: number | null; only: string; openNamed: boolean }
+
+/** The spot with the most sets on the chart, the heavier one on a tie. */
+function busiest(facts: LiftFacts, units: Units): { sets: number; at: string } {
+  const [most] = [...drawn(facts)].sort((a, b) => b.sets - a.sets || b.column - a.column || b.reps - a.reps);
+  return most ? { sets: most.sets, at: setText({ kg: facts.lift.weights[most.column]!, reps: most.reps }, units) } : { sets: 0, at: '' };
+}
+
+/** Everything the chart shows, in words that are true of this chart. */
+function liftKey(colours: Palette, facts: LiftFacts, moment: MomentFacts | null, { t, units }: Request, { sounded, lines, since, only, openNamed }: Shown, record: boolean): KeyEntry[] {
+  const { ink, accent, water: blue, shore, muted, land } = colours;
+  const retired = facts.state === 'retired';
+  const most = busiest(facts, units);
+  const items: (KeyEntry | false)[] = [
+    moment?.kind === 'new' && { fill: accent, text: 'New this session' },
+    { fill: ink, sign: 'line', text: 'Best so far' },
+    ...(facts.coverage.covered > 0 ? waterKey(colours, LATELY.blue(facts.window, t), record) : [record && { fill: blue, text: 'Lately, in the strip below' }]),
+    recordHasLand([facts.lift], facts.firstT, t) && (retired ? { fill: muted, text: 'Done before it was retired' } : { fill: shore, text: LATELY.green }),
+    !openNamed && { fill: land, text: 'Never done' },
+    lines > 0 && { fill: ink, sign: 'dashes', text: lines > 1 ? `Best at each year end${since === null ? '' : ` since ${since}`}` : `Best at the ${only.replace(/^E/, 'e')}` },
+    most.sets > 0 && (sounded === 'numbers' ? { fill: ink, sample: String(most.sets), text: `${most.sets === 1 ? 'set' : 'sets'} logged at ${most.at}` } : { fill: ink, sample: '\u2022', text: 'Sets logged, bigger dot for more' }),
+    !moment && facts.latest !== null && facts.latest.corner.reps <= MAX_REPS && { fill: accent, sign: 'ring', text: 'Latest new ground' },
+  ];
+  return items.filter(item => item !== false);
+}
+
+function foot(sheet: Sheet, colours: Palette, lift: Lift, facts: LiftFacts | null, moment: MomentFacts | null, workouts: Workout[], request: Request, design: Design, shown: Shown, box: Box, u: number) {
   if (!facts) return;
   const { kind, t, units } = request;
+  const { sounded } = shown;
   const { covered, reached } = facts.coverage;
   const retired = facts.state === 'retired';
   const record = design.strip > 0;
@@ -314,15 +377,7 @@ function foot(sheet: Sheet, colours: Palette, lift: Lift, facts: LiftFacts | nul
     : covered ? `${combinations} reached, ${covered < reached ? `${covered.toLocaleString('en-US')} of them matched` : 'all matched'} in those ${facts.window} days`
     : `${combinations} reached. The high-water mark stays where it was`;
   const size = design.key;
-  const accent = { fill: colours.accent, text: moment ? 'New this session' : 'New ground' };
-  const end = key(sheet, colours, [
-    ...(moment?.kind === 'new' ? [accent] : []),
-    ...waterKey(colours, covered > 0 && `Matched ${windowText(facts.window, t)}`, record),
-    ...(recordHasLand([lift], facts.firstT, t) ? [retired ? { fill: colours.muted, text: 'Reached before this lift was retired' } : { fill: colours.shore, text: 'Reached before, not lately' }] : []),
-    { fill: colours.land, text: 'Never done' },
-    sounded === 'numbers' ? { fill: colours.ink, sample: '12', text: 'Sets logged there' } : { fill: colours.ink, sample: '\u2022', text: 'Sets, larger for more' },
-    ...(!moment && facts.newGround.size ? [accent] : []),
-  ], { x: box.x, y: box.y + size * 1.3, w: box.w }, size);
+  const end = key(sheet, colours, liftKey(colours, facts, moment, request, shown, record), { x: box.x, y: box.y + size * 1.3, w: box.w }, size);
 
   const strip = { x: box.x, y: box.y + box.h - design.strip - size * 0.4, w: box.w, h: design.strip };
   tideRecord(sheet, colours, [lift], workouts, { from: facts.firstT, to: t }, strip, kind === 'square' ? 0.85 : u, design.points, retired ? colours.muted : colours.shore);
@@ -346,7 +401,7 @@ function foot(sheet: Sheet, colours: Palette, lift: Lift, facts: LiftFacts | nul
   recent.forEach((event, i) => {
     const at = { x: x + Math.floor(i / 6) * box.w * 0.25, y: top + small * 1.5 + (i % 6) * small * 1.32 };
     sheet.text(dateText(event.t), at.x, at.y, { size: small, fill: colours.ink });
-    sheet.text(`${weightText(event.corner.kg, units)} ${units} \u00d7 ${event.corner.reps}`, at.x + 215, at.y, { face: 'bold', size: small, fill: i ? colours.ink : colours.accent });
+    sheet.text(`${weightText(event.corner.kg, units)} ${units} \u00d7 ${event.corner.reps}${doubted(lift, event.corner, t, request.summary?.typos) && ' (typo?)'}`, at.x + 215, at.y, { face: 'bold', size: small, fill: i ? colours.ink : colours.accent });
   });
 }
 
@@ -360,7 +415,7 @@ function describe(lift: Lift, facts: LiftFacts | null, moment: MomentFacts | nul
     `Chart of weight against reps on ${dateText(t)}, from ${plural(facts.days, 'training day')}.`,
     `High-water mark: ${corners}.`,
     `${covered} of ${plural(reached, 'weight and rep combination')} matched ${windowText(facts.window, t)}.`,
-    `${facts.state === 'retired' ? 'Retired. ' : ''}Last done ${dateText(facts.lastT)}.`,
+    `${facts.state === 'retired' ? 'Retired. ' : ''}Last done ${dateText(facts.lastDone)}.`,
   ].join(' ');
   return { title, text };
 }

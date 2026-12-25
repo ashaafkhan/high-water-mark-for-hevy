@@ -1,6 +1,7 @@
 // Every number and date on a poster comes from here.
 import { edgeAt, firstReached, isReached, tideAt } from '../engine';
-import { breaks, coverage, liftState, tideWindow } from '../insights';
+import { endsOf } from '../map/frame';
+import { breaks, coverage, lastDone, liftState, tideWindow } from '../insights';
 import type { Break, Coverage, LiftState } from '../insights/types';
 import type { Coast, Corner, Lift, Units, Workout } from '../types';
 
@@ -23,6 +24,9 @@ export function weightText(kg: number, units: Units): string {
 }
 
 /** "in the 14 days to 24 Dec 2026". A poster is read long after it was made, so "the last 14 days" would soon be false. */
+/** The same words in the key of every poster. */
+export const LATELY = { blue: (days: number | string, t: number) => `Lately, the ${days}\u00a0days to ${dateText(t)}`, green: 'Before, not lately' } as const;
+
 export const windowText = (days: number | string, t: number) => `in the ${days}\u00a0days to ${dateText(t)}`;
 
 export const columnOf = (weights: number[], kg: number) => Math.max(0, weights.findLastIndex(w => w <= kg));
@@ -33,12 +37,15 @@ export const heightsOf = (edge: Corner[], weights: number[]) => weights.map(w =>
 /** How many sets were logged at one spot, and whether it lies under the current tide. */
 export interface Sounding { column: number; reps: number; sets: number; wet: boolean }
 export interface DatedCorner { corner: Corner; column: number; t: number }
-export interface Tideline { label: string; heights: number[] }
+/** `years` is empty for a line at the end of a month. */
+export interface Tideline { label: string; years: number[]; heights: number[] }
 
 export interface LiftFacts {
   lift: Lift; state: LiftState; window: number; coverage: Coverage;
   mark: number[]; tide: number[]; soundings: Sounding[];
   days: number; firstT: number; lastT: number;
+  /** The last time it was done at all, and whether that can be without a weight, which is on no map. */
+  lastDone: number; mixed: boolean;
   corners: DatedCorner[];
   /** The newest corner of the high-water mark that counts as new ground. */
   latest: DatedCorner | null;
@@ -77,17 +84,17 @@ export function liftFacts(lift: Lift, coast: Coast, t: number): LiftFacts | null
     lift, state: liftState(lift, coast, t), window, coverage: coverage(lift, t),
     mark: heightsOf(edge, weights), tide,
     soundings: [...cells.values()],
-    days: earlierDays.size, firstT: marks[0]!.t, lastT: marks.at(-1)!.t, corners,
+    days: earlierDays.size, firstT: marks[0]!.t, lastT: marks.at(-1)!.t, lastDone: lastDone(lift, t)!, mixed: lift.bare.length > 0, corners,
     latest: corners.filter(c => isNew(c.t)).reduce<DatedCorner | null>((a, c) => (!a || c.t >= a.t ? c : a), null),
     trained: new Set(earlierDays.keys()), newGround: new Set(events.filter(e => isNew(e.t)).map(e => dayOf(e.t))),
   };
 }
 
 /** Older high-water lines: the last few year ends, or one month end about half way through a first year. */
-export function tidelineDates(firstT: number, t: number, limit: number): { t: number; label: string }[] {
+export function tidelineDates(firstT: number, t: number, limit: number): { t: number; label: string; year?: number }[] {
   const [first, now] = [new Date(firstT).getFullYear(), new Date(t).getFullYear()];
-  const dates: { t: number; label: string }[] = [];
-  for (let year = first; year < now; year++) dates.push({ t: new Date(year + 1, 0, 1).getTime() - 1, label: `End of ${year}` });
+  const dates: { t: number; label: string; year?: number }[] = [];
+  for (let year = first; year < now; year++) dates.push({ t: new Date(year + 1, 0, 1).getTime() - 1, label: `End of ${year}`, year });
   if (!dates.length && t - firstT > 90 * DAY) {
     const half = new Date(firstT + (t - firstT) / 2);
     const end = new Date(half.getFullYear(), half.getMonth() + 1, 1).getTime() - 1;
@@ -96,13 +103,27 @@ export function tidelineDates(firstT: number, t: number, limit: number): { t: nu
   return dates.slice(-limit);
 }
 
+/** Year ends that differ from the mark at `t`. Years that ended on the same line share it. */
 export function tidelines(lift: Lift, t: number, limit: number): Tideline[] {
   const same = (a: number[], b: number[]) => a.every((h, i) => h === b[i]);
   const at = (when: number) => heightsOf(edgeAt(lift, when), lift.weights);
   const now = at(t);
-  const lines = tidelineDates(lift.firstT, t, limit).map(d => ({ label: d.label, heights: at(d.t) }));
-  // Of several years that ended on the same line, the last is the one worth dating.
-  return lines.filter((line, i) => line.heights[0]! > 0 && !same(line.heights, now) && !(lines[i + 1] && same(line.heights, lines[i + 1]!.heights)));
+  const lines: Tideline[] = [];
+  for (const { t: end, label, year } of tidelineDates(lift.firstT, t, limit)) {
+    const heights = at(end);
+    if (heights[0] === 0 || same(heights, now)) continue;
+    const previous = lines.at(-1);
+    const years = [...(previous && same(previous.heights, heights) ? lines.pop()!.years : []), ...(year ? [year] : [])];
+    lines.push({ label: years.length > 0 ? endsOf(years) : label, years, heights });
+  }
+  return lines;
+}
+
+/** The first year drawn, when `drawn` leaves older year ends out that also differ. Otherwise null. */
+export function linesSince(lift: Lift, t: number, drawn: Tideline[]): number | null {
+  const [first] = drawn;
+  const [oldest] = tidelines(lift, t, Infinity);
+  return first?.years[0] !== undefined && oldest!.years[0]! < first.years[0] ? first.years[0] : null;
 }
 
 export interface CoastFacts {
