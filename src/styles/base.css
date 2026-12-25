@@ -1,0 +1,48 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { scroll-padding-bottom: calc(var(--strip) + 12px); background: var(--land); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  min-height: 100dvh; display: flex; flex-direction: column;
+  background: var(--land); color: var(--ink);
+  font: 400 1rem/1.42 var(--text); font-variant-numeric: tabular-nums;
+}
+main { flex: 1; }
+[hidden] { display: none !important; }
+canvas, svg, img { display: block; }
+ul, ol { list-style: none; padding: 0; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; text-align: start; cursor: pointer; border-radius: 0; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+summary { cursor: pointer; }
+bdi { overflow-wrap: anywhere; }
+strong { font-weight: 600; }
+p { text-wrap: pretty; }
+
+h1, h2, h3 { font-family: var(--figures); font-weight: 700; line-height: 1; text-wrap: balance; overflow-wrap: break-word; }
+h1:focus { outline: none; }
+h1:focus-visible { outline: none; }
+
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+::selection { background: var(--ink); color: var(--land); }
+
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.soft { color: var(--soft); }
+.icon { width: 16px; height: 16px; fill: currentColor; }
+
+.btn, .link { min-height: 44px; display: inline-flex; align-items: center; }
+.btn { justify-content: center; padding: 6px 18px; border: var(--line) solid var(--ink); font-weight: 600; text-decoration: none; text-align: center; }
+.btn.strong { background: var(--ink); color: var(--land); }
+.btn:hover { background: var(--shade); }
+.btn.strong:hover { background: var(--strong-hover); border-color: var(--strong-hover); }
+.btn:disabled, .btn[aria-disabled='true'] { cursor: default; opacity: .62; }
+.square[aria-disabled='true'] { opacity: .38; }
+.btn.strong:disabled:hover, .btn.strong[aria-disabled='true']:hover { background: var(--ink); border-color: var(--ink); }
+.link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.link:hover { text-decoration-thickness: 3px; }
+.square { width: 44px; height: 44px; display: grid; place-items: center; flex: none; border: var(--line) solid var(--ink); font-size: 1.25rem; line-height: 1; text-align: center; }
+.square:hover { background: var(--shade); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

@@ -1,0 +1,120 @@
+.skip { position: absolute; left: var(--edge); top: -80px; z-index: 20; padding: 12px 18px; background: var(--ink); color: var(--land); }
+.skip:focus { top: 8px; }
+
+/* ---------- Header ---------- */
+.top-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; padding: 6px var(--edge) 0; }
+.brand { min-height: 44px; display: flex; align-items: center; margin-inline-end: auto; font: italic 500 1.4375rem/1 var(--lettering); letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
+.brand-for { white-space: pre; display: none; }
+.tools { display: flex; align-items: center; gap: 4px; }
+.units { display: flex; }
+.units button { min-width: 44px; height: 44px; text-align: center; font-weight: 600; color: var(--soft); }
+.units [aria-pressed='true'] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; }
+.plain-square { border: 0; }
+
+.tabs { order: 3; flex-basis: 100%; display: flex; gap: 22px; }
+.tab-off { min-height: 44px; display: flex; align-items: center; color: var(--soft); }
+.tabs a { min-height: 44px; display: flex; align-items: center; text-decoration: none; position: relative; }
+.tabs a::after { content: ''; position: absolute; inset: auto 0 4px; height: 3px; background: transparent; }
+.tabs a:hover::after { background: var(--rule); }
+.tabs [aria-current] { font-weight: 600; }
+.tabs [aria-current]::after { background: var(--ink); }
+
+/* The border of a chart: a black and white scale bar, here as the edge of the page. */
+.neatline { height: 8px; border-block: var(--line) solid var(--ink); background: repeating-linear-gradient(90deg, var(--ink) 0 40px, var(--paper) 40px 80px); }
+
+.banner { order: 4; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; border-top: 1px solid var(--rule); font-size: 0.9375rem; line-height: 1.3; }
+.banner a, .banner button { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; flex: none; }
+.asking { position: absolute; right: var(--edge); margin-top: -16px; z-index: 5; padding: 3px 10px; background: var(--paper); border: 1px solid var(--ink); font-size: 0.875rem; line-height: 1.2; }
+.asking:empty { display: none; }
+/* New sessions wait here, just above the timeline, until the reader asks for them. */
+.asking.news { position: fixed; bottom: calc(var(--strip) + 12px); margin: 0; z-index: 12; padding: 0 14px; display: flex; align-items: center; gap: 14px; border: var(--line) solid var(--ink); font-size: 1rem; }
+.asking.news .link { font-weight: 600; }
+
+/* ---------- Footer ---------- */
+.foot { padding: 14px var(--edge) 22px; border-top: 1px solid var(--rule); font-size: 0.875rem; color: var(--soft); }
+.foot nav { display: flex; flex-wrap: wrap; column-gap: 22px; color: var(--ink); font-size: 1rem; }
+.foot nav a { min-height: 44px; display: inline-flex; align-items: center; }
+.has-strip { padding-bottom: var(--strip); }
+
+/* ---------- Timeline ---------- */
+.strip { background: var(--land); padding: 8px var(--edge) 6px; border-top: var(--line) solid var(--ink); }
+.strip-slot .strip { position: fixed; inset: auto 0 0; z-index: 10; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+.strip-slot.flows .strip { position: static; }
+.strip-head { display: flex; align-items: center; gap: 12px; }
+.play { width: 44px; height: 44px; flex: none; display: grid; place-items: center; background: var(--ink); color: var(--land); }
+/* Above the first break label, which reaches up to it on a phone. */
+.play { position: relative; z-index: 2; }
+.play:hover { background: var(--coast); }
+.play .icon { width: 18px; height: 18px; }
+.strip-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; }
+.strip-date { font: 700 1.5625rem/1.05 var(--figures); white-space: nowrap; }
+.strip-note { font-size: 0.875rem; line-height: 1.2; }
+.strip-note.away { font-weight: 600; }
+
+.tl { position: relative; height: 74px; margin-top: 2px; }
+.tl-sea { position: absolute; inset: 20px 0 18px; width: 100%; height: 36px; overflow: visible; }
+.tl-shore { fill: var(--shore); }
+.tl-tide { fill: var(--water); stroke: var(--coast); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.tl-mark { fill: none; stroke: var(--ink); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.tl-ahead { position: absolute; inset: 14px 0 18px; background: var(--veil); pointer-events: none; }
+.tl-hand { position: absolute; top: 14px; bottom: 14px; width: 3px; margin-left: -1.5px; background: var(--ink); pointer-events: none; }
+.tl-hand::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--ink); border: 3px solid var(--paper); box-shadow: 0 0 0 1.5px var(--ink); }
+.tl input { position: absolute; inset: 14px 0 0; width: 100%; height: 60px; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.tl:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
+.tl-break { position: absolute; top: -8px; width: 44px; height: 44px; margin-left: calc(-22px + var(--nudge, 0px)); display: flex; flex-direction: column; align-items: center; font: 700 0.875rem/1 var(--figures); padding-top: 8px; z-index: 1; }
+.tl-days { white-space: nowrap; }
+.tl-bar { display: block; height: 2px; margin-top: 3px; background: currentColor; position: relative; left: calc(var(--nudge, 0px) * -1) !important; }
+.tl-break:hover { text-decoration: underline; }
+.tl-scale { position: absolute; inset: auto 0 0; height: 18px; border-top: 1px solid var(--ink); pointer-events: none; font: 500 0.8125rem/1 var(--figures); }
+.tl-scale span { position: absolute; top: 4px; }
+.tl-scale .tl-tick { padding-left: 5px; }
+.tl-tick::before { content: ''; position: absolute; left: 0; top: -4px; width: 1px; height: 9px; background: var(--ink); }
+.tl-scale .tl-end { right: 0; }
+
+@media (max-width: 359px) {
+  .top-row { column-gap: 4px; }
+  .brand { font-size: 1.25rem; }
+  .tools { gap: 0; }
+  .tools .square { margin-inline-end: -12px; }
+}
+@media (max-width: 599px) { .banner-more { display: none; } }
+/* The note about the sample fits into the header row, so the map starts higher. */
+@media (min-width: 1180px) {
+  .banner.short { order: 0; flex: 0 1 auto; border-top: 0; margin-inline-end: 8px; }
+  .banner.short .banner-more { display: none; }
+}
+@media (min-width: 900px) {
+  .top-row { gap: 0 26px; padding-top: 6px; padding-bottom: 4px; }
+  .brand { font-size: 1.6875rem; }
+  .brand-for { display: inline; }
+  .tabs { order: 0; flex-basis: auto; gap: 28px; }
+  .strip { display: grid; grid-template-columns: 330px 1fr; gap: 28px; align-items: center; }
+  .strip-head { gap: 16px; }
+  .play { width: 52px; height: 52px; }
+  .strip-text { display: grid; gap: 2px; }
+  .strip-date { font-size: 2rem; }
+  .strip-note { font-size: 0.9375rem; }
+  .tl { height: 92px; margin: 0; }
+  .tl-sea { height: 54px; }
+  .tl input { height: 78px; }
+}
+
+/* A phone held sideways: the map and a timeline of one row, both on the screen. */
+@media (max-height: 460px) {
+  .strip { display: grid; grid-template-columns: 210px 1fr; gap: 16px; align-items: center; padding-block: 3px; }
+  .strip-slot .strip { padding-bottom: 3px; }
+  .strip-text { display: grid; }
+  .strip-date { font-size: 1.3125rem; }
+  .tl { height: 58px; margin: 0; }
+  .tl-sea { inset: 16px 0 16px; height: 26px; }
+  .tl-ahead, .tl-hand { top: 12px; }
+  .tl input { height: 46px; }
+  .banner.short { display: none; }
+}
+@media (max-height: 460px) and (min-width: 640px) {
+  .tabs { order: 0; flex-basis: auto; }
+}
+/* Too low even for that: the timeline scrolls with the page. */
+@media (max-height: 330px) {
+  .strip-slot .strip { position: static; }
+}

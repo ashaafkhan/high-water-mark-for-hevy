@@ -1,0 +1,46 @@
+dialog { color: var(--ink); background: var(--land); border: var(--line) solid var(--ink); padding: 14px 18px 18px; margin: auto; width: min(560px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); }
+dialog::backdrop { background: #0b151ccc; }
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.picker-head h2 { font-size: 1.75rem; min-width: 0; }
+
+.picker[open] { display: flex; flex-direction: column; height: min(720px, calc(100dvh - 24px)); }
+.picker label { font-weight: 600; }
+.picker input { width: 100%; min-height: 48px; margin: 6px 0 8px; padding: 8px 12px; font-size: 1.125rem; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 0; appearance: none; }
+.picker-count { font-size: 0.9375rem; color: var(--soft); }
+.picker-list { overflow-y: auto; margin: 8px -18px -18px; padding: 0 18px 18px; border-top: 1px solid var(--rule); }
+.picker-list a { display: grid; gap: 1px; padding: 9px 0; min-height: 48px; text-decoration: none; border-bottom: 1px solid var(--rule); }
+.picker-list a:hover { background: var(--shade); }
+.picker-list a:focus-visible { outline-offset: -3px; }
+.picker-list [aria-current] .picker-name { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.picker-name { font: 700 1.25rem/1.1 var(--figures); }
+.picker-fact { font-size: 0.875rem; color: var(--soft); }
+
+.poster { width: min(860px, calc(100vw - 24px)); overflow-y: auto; }
+.poster-body { display: grid; gap: 18px; }
+.poster-view { height: min(46dvh, 420px); display: grid; place-items: center; background: var(--shade); padding: 12px; }
+.poster-view img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.poster-options { display: grid; gap: 14px; align-content: start; }
+.choices { border: 0; padding: 0; display: flex; flex-wrap: wrap; }
+.choices legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.choices label { position: relative; flex: 1 1 86px; margin-inline-end: -1.5px; }
+.choices input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.choices span { display: grid; place-content: center; text-align: center; min-height: 48px; padding: 4px 8px; border: var(--line) solid var(--ink); font-weight: 600; line-height: 1.15; }
+.choices small { display: block; font-size: 0.8125rem; font-weight: 400; }
+.choices input:checked + span { background: var(--ink); color: var(--land); }
+.choices input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 3px; position: relative; z-index: 1; }
+.tick { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.tick input { width: 24px; height: 24px; margin: 0; accent-color: var(--ink); }
+@media (min-width: 700px) {
+  .poster-body { grid-template-columns: 1fr 290px; }
+  .poster-view { height: min(74dvh, 640px); }
+}
+
+/* With forced colours the system repaints everything. What carries meaning by colour keeps its own, the rest borrows system colours. */
+@media (forced-colors: active) {
+  .swatch, .terms dt::before, .neatline, .scale-bar, .scale-bar *, .tl-sea, .diagram, .blank-chart { forced-color-adjust: none; }
+  .choices input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .tabs [aria-current]::after, .tl-hand, .tl-hand::after, .tl-bar, .tl-tick::before { forced-color-adjust: none; background: CanvasText; }
+  .log-row summary::before, .log-row summary::after, .plain li::before { forced-color-adjust: none; background: LinkText; }
+  .units [aria-pressed='true'] { color: Highlight; }
+  .play { outline: 1px solid ButtonText; outline-offset: -1px; }
+}

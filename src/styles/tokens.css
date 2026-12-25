@@ -1,0 +1,49 @@
+/* Colours come from the map (src/map/theme.css), so the page is the same sheet of paper as the chart on it. */
+:root {
+  color-scheme: light;
+  --land: var(--map-land);
+  --ink: var(--map-ink);
+  --paper: var(--map-paper);
+  --accent: var(--map-accent);
+  --shore: var(--map-shore);
+  --water: var(--map-water);
+  --coast: var(--map-coast);
+  --strong-hover: #1b5a77;
+  --soft: #54491f;
+  --rule: #14222d59;
+  --shade: #e4c574;
+  --veil: #f0d285a6;
+
+  --figures: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --text: 'Barlow Semi Condensed', 'Segoe UI', system-ui, sans-serif;
+  --lettering: 'Newsreader', Georgia, serif;
+
+  --edge: 16px;
+  --line: 1.5px;
+  --strip: 0px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --strong-hover: var(--map-coast);
+  --soft: #c0b28a;
+  --rule: #f0e3bf4d;
+  --shade: #3a3422;
+  --veil: #2b2618a6;
+}
+
+/* Until the script has read the stored choice, the page follows the system. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --strong-hover: var(--map-coast);
+    --soft: #c0b28a;
+    --rule: #f0e3bf4d;
+    --shade: #3a3422;
+    --veil: #2b2618a6;
+  }
+}
+
+@media (min-width: 900px) {
+  :root { --edge: 32px; }
+}
