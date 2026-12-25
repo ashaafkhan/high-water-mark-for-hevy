@@ -104,7 +104,7 @@ function expectLiftMatchesBruteForce(lift: Lift, times: number[]) {
 
 describe('buildCoast', () => {
   it('handles no workouts and empty workouts', () => {
-    expect(engine.buildCoast([])).toEqual({ lifts: [], notMapped: [], workouts: 0, firstT: 0, lastT: 0 });
+    expect(engine.buildCoast([])).toEqual({ lifts: [], notMapped: [], workouts: 0, firstT: 0, lastT: 0, starts: [] });
     const coast = engine.buildCoast([workout('a', at(1)), workout('b', at(0), exercise('Bench'))]);
     expect(coast).toMatchObject({ lifts: [], workouts: 2, firstT: at(0), lastT: at(1) });
   });

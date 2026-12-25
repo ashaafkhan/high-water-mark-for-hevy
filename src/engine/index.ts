@@ -12,7 +12,7 @@ const NEAR_REPS = 3;
 const SUSPECT_JUMP = 1.6;
 const SUSPECT_RETURN = 0.85;
 
-interface Group { key: string; title: string; sets: LiftSet[]; marks: Mark[] }
+interface Group { key: string; title: string; sets: LiftSet[]; marks: Mark[]; bare: number[] }
 
 const atLeast = (kg: number, target: number) => kg + KG_TOLERANCE >= target;
 const reaches = (a: Corner, kg: number, reps: number) => a.reps >= reps && atLeast(a.kg, kg);
@@ -98,6 +98,7 @@ function timeline(workouts: Workout[]): { workout: Workout; t: number }[] {
     .sort((a, b) => a.t - b.t || (a.workout.id < b.workout.id ? -1 : 1));
 }
 
+/** What makes two exercises the same lift. */
 const keyOf = (e: WorkoutExercise) => e.templateId ?? `title:${e.title.trim().toLowerCase()}`;
 
 function groupByLift(entries: { workout: Workout; t: number }[], hidden?: ReadonlySet<string>): Group[] {
@@ -106,7 +107,7 @@ function groupByLift(entries: { workout: Workout; t: number }[], hidden?: Readon
     let setIndex = 0;
     for (const exercise of workout.exercises) {
       const key = keyOf(exercise);
-      const group = groups.get(key) ?? { key, title: exercise.title, sets: [], marks: [] };
+      const group = groups.get(key) ?? { key, title: exercise.title, sets: [], marks: [], bare: [] };
       groups.set(key, group);
       group.title = exercise.title;
       for (const set of exercise.sets) {
@@ -114,6 +115,7 @@ function groupByLift(entries: { workout: Workout; t: number }[], hidden?: Readon
         if (set.type === 'warmup') continue;
         group.sets.push(set);
         const { kg, reps, type, rpe } = set;
+        if ((reps ?? 0) >= 1 && !((kg ?? 0) > 0) && group.bare.at(-1) !== t) group.bare.push(t);
         if (kg === null || reps === null || !(kg > 0 && reps >= 1)) continue;
         const mark: Mark = { kg, reps, t, workoutId: workout.id, setIndex: index, type, rpe };
         if (!hidden?.has(markId(mark))) group.marks.push(mark);
@@ -131,7 +133,7 @@ function notMappedReason({ title, sets, marks }: Group): NotMappedReason | null 
   return 'too-few-sets';
 }
 
-function buildLift({ key, title, marks }: Group): Lift {
+function buildLift({ key, title, marks, bare }: Group): Lift {
   const weights = distinctWeights(marks);
   const events = edgeEvents(marks, weights);
   return {
@@ -141,6 +143,7 @@ function buildLift({ key, title, marks }: Group): Lift {
     lastT: marks.at(-1)!.t,
     edge: events.at(-1)!.edge,
     suspects: findSuspects(marks),
+    bare,
   };
 }
 
@@ -155,7 +158,7 @@ function buildCoast(workouts: Workout[], hidden?: ReadonlySet<string>): Coast {
   }
   lifts.sort((a, b) => b.days - a.days || b.marks.length - a.marks.length || a.title.localeCompare(b.title));
   notMapped.sort((a, b) => b.sets - a.sets || a.title.localeCompare(b.title));
-  return { lifts, notMapped, workouts: entries.length, firstT: entries[0]?.t ?? 0, lastT: entries.at(-1)?.t ?? 0 };
+  return { lifts, notMapped, workouts: entries.length, firstT: entries[0]?.t ?? 0, lastT: entries.at(-1)?.t ?? 0, starts: entries.map(e => e.t) };
 }
 
 function edgeAt(lift: Lift, t: number): Corner[] {
@@ -274,4 +277,4 @@ function markId(m: Mark): string {
 }
 
 export const engine: Engine = { buildCoast, edgeAt, tideAt, isReached, firstReached, dryGround, sessionReport, markId };
-export { buildCoast, edgeAt, tideAt, isReached, firstReached, dryGround, sessionReport, markId, effort, harderSets };
+export { buildCoast, edgeAt, tideAt, isReached, firstReached, dryGround, sessionReport, markId, effort, harderSets, keyOf };
