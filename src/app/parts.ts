@@ -1,11 +1,13 @@
 // Pieces that more than one view uses.
 import type { Book } from './book';
 import type { Context } from './context';
+import { oneSet } from './diagram';
 import { button, h, name } from './dom';
+import { engine } from './adapters/engine';
 import { insights } from './adapters/insights';
-import { date, list, setText } from './format';
+import { date, list, plural, setText } from './format';
 import { hrefOf } from './router';
-import { breakAt, justPast, REASONS, type Reason } from './words';
+import { breakAt, justPast, leadLift, REASONS, type Reason } from './words';
 import type { Corner, Lift, Mark, Units } from '../types';
 
 export const heading = (...text: Parameters<typeof h>[2][]) => h('h1', { tabindex: '-1' }, ...text);
@@ -17,11 +19,35 @@ export const liftHref = (book: Book, lift: Lift, on?: string) =>
 export const firstLift = (book: Book): Lift | null =>
   (book.sample ? book.liftAt('lat-pulldown-cable') : null) ?? book.coast.lifts[0] ?? null;
 
+export interface Ground { id: string; lift: Lift; set: Mark }
+/** The latest new ground, with the same set that leads that session's page. Null when there is none. */
+export function latestGround(book: Book): Ground | null {
+  const id = insights.latestNewGround(book.workouts, book.coast);
+  const report = id && engine.sessionReport(book.coast, book.workouts, id);
+  const lead = report && insights.lead(report, book.coast);
+  if (!id || !lead || lead.kind !== 'new-ground') return null;
+  const lift = leadLift(lead, book.coast);
+  return lift && { id, lift, set: lead.set };
+}
+export const groundLine = ({ lift, set }: Ground, units: Units) =>
+  ['Latest new ground: ', h('strong', {}, name(lift.title)), `, ${setText(set, units)}${set.type === 'dropset' ? ', a drop set' : ''}, on ${date(set.t)}.`];
+
 /** What the timeline says when there is no training to speak of. A break that has not ended is stated as a date, not counted up. */
 export function awayCaption(book: Book, t: number): { caption: string; away: boolean } | null {
   const away = breakAt(book.breaks, t);
   if (!away) return null;
   return away.ongoing ? { caption: `Last session ${date(book.lastSession(t) ?? t)}`, away: false } : { caption: `Day ${away.day} of a ${away.days}-day break`, away: true };
+}
+
+/** How a map of one lift is read, folded away under it. `notes` hold what only some maps need. */
+export function howToRead(book: Book, { window, notes, timeline }: { window: HTMLElement; notes: HTMLElement; timeline: boolean }): HTMLElement {
+  return h('details', { class: 'fold how-to-read', 'data-keep': 'key' }, h('summary', {}, 'How to read this map'),
+    h('div', { class: 'read-map' },
+      h('div', { class: 'read-rule' }, oneSet(), h('p', {}, 'Weight goes right, reps go up. One set also covers everything lighter with fewer reps. Put all the sets together and you get the thick line, the high-water mark. It only moves outwards.')),
+      window,
+      timeline && h('p', {}, 'The timeline below: the line is how many weight and rep combinations had been reached. Blue is how many were matched lately. The marked gaps are days without training.'),
+      notes,
+      h('a', { href: hrefOf({ page: 'how', sample: book.sample }), class: 'link' }, 'How it works')));
 }
 
 export function notMapped(book: Book, items: { title: string; reason: Reason }[]): HTMLElement | null {
@@ -64,6 +90,13 @@ export function undoNote(ctx: Context, book: Book): HTMLElement | null {
     ctx.redraw();
     document.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   }, { class: 'link', 'data-undo': true }));
+}
+
+/** The dates and counts of a lift leave its hidden sets out, so the page says that there are some. */
+export function hiddenNote(book: Book, lift: Lift): HTMLElement | null {
+  const n = book.hiddenOn(lift);
+  return n === 0 ? null : h('p', { class: 'hidden-note' }, `${plural(n, 'set')} of this lift ${n === 1 ? 'is' : 'are'} hidden here. The map, dates and counts leave ${n === 1 ? 'it' : 'them'} out. `,
+    h('a', { href: hrefOf({ page: 'data', sample: book.sample }), class: 'link inline' }, 'Show hidden sets'));
 }
 
 /** A set far past every earlier one, with nothing near it since. Only the lifter knows whether it is right. */

@@ -25,7 +25,17 @@ export interface TimelineOptions {
   remember(on: string | undefined): void;
   announce(text: string): void;
 }
-export interface Timeline { el: HTMLElement; readonly t: number; readonly playing: boolean; show(): void; stop(): void; playAll(): void; playBreak(b: Break): void; destroy(): void }
+export interface Timeline {
+  el: HTMLElement; readonly t: number; readonly playing: boolean;
+  show(): void;
+  stop(): void;
+  /** Ends a replay on the last day instead of the day it had reached. */
+  finish(): void;
+  /** Takes `ms`, or as long as the history asks for. Resolves when the replay is over or was stopped. */
+  playAll(ms?: number): Promise<void>;
+  playBreak(b: Break): void;
+  destroy(): void;
+}
 
 /** The moment an address asks for, kept inside the history. */
 export function momentOf(book: Book, on: string | undefined): number {
@@ -72,22 +82,30 @@ export function createTimeline({ book, lift, subject, on, draw, run, remember, a
     playing = next;
     strip.playing(next);
   }
-  function stop() {
-    if (!playing) return;
+  function halt() {
     runId++;
     cancelAnimationFrame(frame);
     setPlaying(false);
+  }
+  function stop() {
+    if (!playing) return;
+    halt();
     // The end of the day is never the map's own replay time, so this also ends its animation.
     t = Math.min(book.now, endOfDay(t));
     show();
     announce(strip.text);
   }
-  async function play(from: number, to: number, daysPerSecond: number) {
+  function finish() {
+    halt();
+    t = book.now;
+    show();
+  }
+  async function play(from: number, to: number, daysPerSecond: number, asked?: number) {
     stop();
     const id = ++runId;
     setPlaying(true);
     const days = (to - from) / DAY_MS;
-    const ms = Math.min(24_000, Math.max(2_500, (days / daysPerSecond) * 1000));
+    const ms = asked ?? Math.min(24_000, Math.max(2_500, (days / daysPerSecond) * 1000));
     await (reducedMotion() ? slides : run ?? animate)(from, to, ms, at => {
       if (id !== runId) return;
       t = at;
@@ -102,11 +120,11 @@ export function createTimeline({ book, lift, subject, on, draw, run, remember, a
     void play(Math.max(first, endOfDay(b.from, -14)), Math.min(book.now, endOfDay(b.to, b.ongoing ? 0 : 21)), BREAK_DAYS_PER_SECOND);
   }
 
-  function playAll() {
+  function playAll(ms?: number) {
     const start = lift ? Math.max(first, endOfDay(lift.firstT, -7)) : first;
-    void play(dayOf(t) >= dayOf(book.now) ? start : t, book.now, DAYS_PER_SECOND);
+    return play(dayOf(t) >= dayOf(book.now) ? start : t, book.now, DAYS_PER_SECOND, ms);
   }
-  const toggle = () => (playing ? stop() : playAll());
+  const toggle = () => (playing ? stop() : void playAll());
 
   const strip = createStrip({
     points: book.tideLine(lift), from: first, to: book.now, breaks: book.breaks, subject,
@@ -125,6 +143,7 @@ export function createTimeline({ book, lift, subject, on, draw, run, remember, a
     get playing() { return playing; },
     show: () => show(),
     stop,
+    finish,
     playAll,
     playBreak,
     destroy() {

@@ -55,6 +55,7 @@ function openPoster(ctx: Context, book: Book, lift: Lift | null, t: number, mome
     share.disabled = true;
     const options: PosterOptions = {
       lift: lift ?? undefined, moment: about === 'session' ? moment : undefined, coast: book.coast, workouts: book.workouts, t, units: ctx.prefs.units,
+      summary: lift ? { typos: book.suspects(lift), unweighted: book.unweighted(lift) } : undefined,
       theme: theme === 'dark' ? 'night' : 'day', caption: signed && book.username ? book.username : undefined,
     };
     try {
