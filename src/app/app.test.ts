@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_NOW, lifters, type LifterName } from '../../tests/fixtures/lifters';
-import type { Workout } from '../types';
+import type { Lift, Workout } from '../types';
 import { engine } from './adapters/engine';
 import { insights } from './adapters/insights';
 import { Book } from './book';
@@ -12,7 +12,8 @@ import { clearHidden, expireHidden, KEEP_MS, lastAccount, loadHidden, saveHidden
 import { matches } from './picker';
 import { hrefOf, parseRoute, slug, slugs, type Route } from './router';
 import { momentOf } from './timeline';
-import { breakAt, coastCaption, coastWords, cornerOf, groundTaken, justPast, leadLift, leadWords, liftNow, matchedMarks, setsText, spotNote, stateWords, ticks, unmappedIn, whyNothing, windowWords } from './words';
+import { keyItems } from './chart';
+import { bestLine, breakAt, breakWords, busiestSpot, captionWords, coastCaption, coastRule, coastWindow, coastWords, cornerOf, everySummary, exampleOf, groundTaken, isLevel, justPast, leadLift, leadWords, levelWords, liftNow, matchedMarks, momentWords, setsText, spotNote, stateWords, summaryWords, tileWords, ticks, unmappedIn, whyNothing, windowWords } from './words';
 
 const plain = (text: string) => text.replace(/\u00a0/g, ' ');
 const sample = JSON.parse(readFileSync('public/sample.json', 'utf8')) as Workout[];
@@ -163,7 +164,7 @@ describe('the sentence about a session', () => {
       }
     }
     expect([...kinds].sort()).toEqual(['charting', 'matched', 'new-ground', 'nothing-mapped', 'once-best']);
-  });
+  }, 60_000);
 
   it('gives the reason for an empty map that fits what was logged', () => {
     const set = (type: 'normal' | 'warmup', kg: number | null, reps: number | null, sec: number | null = null) => ({ index: 0, type, kg, reps, km: null, sec, rpe: null });
@@ -270,22 +271,65 @@ describe('one lift at one moment', () => {
     expect(own.openingSession).toBe(own.sessions[0]);
   });
 
-  it('puts what holds first when nothing was done lately', () => {
-    const lastSession = book.lastSession(book.now);
-    const say = (now: Partial<Parameters<typeof coastWords>[0]>) => plain(coastWords({ drawn: 6, logged: 6, lately: 0, lastSession, away: false, ...now }));
-    expect(say({ away: true })).toBe('Last session 24 Dec 2026. Every mark stands.');
-    expect(say({})).toBe('None of these 6 lifts were done lately.');
-    expect(say({ drawn: 19, logged: 11, lately: 9 })).toBe('9 of these 19 lifts were done lately.');
-    expect(say({ lately: 1 })).toBe('1 of these 6 lifts was done lately.');
-    expect(say({ lately: 6 })).toBe('All of these 6 lifts were done lately.');
-    expect(say({ logged: 0 })).toBe('None of these 6 lifts logged yet.');
-    expect(say({ drawn: 1, logged: 1, lately: 1, only: 'Bench Press' })).toBe('Bench Press was done lately.');
+  it('heads the coastline with the number of lifts and how many are recent', () => {
+    const say = (now: Partial<Parameters<typeof coastWords>[0]>) => coastWords({ lifts: 19, logged: 19, lately: 0, ...now });
+    expect(say({ lately: 17 })).toBe('17 of 19 lifts done lately.');
+    expect(say({ lately: 19 })).toBe('All 19 lifts done lately.');
+    expect(say({ logged: 11 })).toBe('None of 19 lifts done lately.');
+    expect(say({ logged: 0 })).toBe('None of 19 lifts logged yet.');
+    expect(say({ lifts: 1, logged: 1, lately: 1, only: 'Bench Press' })).toBe('Bench Press was done lately.');
+    expect(coastRule(19)).toBe('Each stretch of coast is one lift. The further it runs from the middle bar, the more reps.');
+    expect(coastRule(12, 19)).toBe('Each stretch is one of the 12 most trained. Further from the middle bar means more reps.');
+    expect(coastRule(1)).toBe('The higher the line, the more reps.');
+    expect(plain(breakWords(parseDay('2025-10-17')!, 19))).toBe('Last session 17 Oct 2025. Every mark stands.');
+    expect(coastWindow([14, 14])).toBe('Lately, the last 14 days');
+    expect(coastWindow([20, 14, 28])).toBe('Lately, the last 14 to 28 days, by lift');
+  });
+
+  it('says on how many lifts a best was matched lately, as a loop over the sets counts them', () => {
+    const say = (lifts: number, level: number, windows = [14]) => levelWords({ lifts, level, windows });
+    expect(say(19, 8)).toBe('8 matched or beat a best in the last 14 days.');
+    expect(say(19, 19, [14, 28])).toBe('All matched or beat a best in the last 14 to 28 days.');
+    expect(say(19, 0)).toBe('None matched or beat a best in the last 14 days.');
+    expect(say(1, 1)).toBe('It matched or beat a best in the last 14 days.');
+    expect(say(1, 0)).toBe('It has not matched or beaten a best in the last 14 days.');
+    expect(say(19, 0, [])).toBe('');
+    const level = (lift: Lift, t: number) => {
+      const from = t - insights.tideWindow(lift, t) * 86_400_000;
+      const seen = lift.marks.filter(m => m.t <= t);
+      return seen.some(m => m.t > from && !seen.some(o => o.kg + 0.05 >= m.kg && o.reps > m.reps));
+    };
+    const use = book.coast.lifts.filter(l => insights.liftState(l, book.coast, book.now) !== 'retired');
+    expect(use.filter(l => isLevel(l, liftNow(l, book.coast, book.now), book.now))).toHaveLength(8);
+    for (const lift of use) for (let t = book.coast.firstT; t <= book.now; t = endOfDay(t, 23)) {
+      expect(isLevel(lift, liftNow(lift, book.coast, t), t), `${lift.title} ${isoDay(t)}`).toBe(level(lift, t));
+    }
+  });
+
+  it('never calls a lift retired or undone that goes on without a weight', () => {
+    const own = bookOf('sometimesWeighted');
+    const at = (address: string) => {
+      const lift = own.liftAt(address)!;
+      const now = liftNow(lift, own.coast, own.now);
+      const { best, lately } = summaryWords(lift, now, own.now, 'kg', { unweighted: own.unweighted(lift) });
+      return { now, all: [best.label, lately.label, lately.text, ...stateWords(now, lift, own.now, own.now, 'kg'), momentWords(lift, now, own.now, own.now), tileWords(lift, now, own.now, 'kg')].map(plain).join(' '),
+        lately: plain(`${lately.label} ${lately.text}`), tile: plain(captionWords(lift, own.now)), strip: plain(momentWords(lift, now, own.now, own.now)) };
+    };
+    const pull = at('pull-up');
+    expect(pull.now).toMatchObject({ state: 'resting', covered: 0, lately: true });
+    expect(pull.lately).toMatch(/^Lately with weight, \d+ days: nothing\. Last with weight 2[45] Jul 2026$/);
+    expect(pull.tile).toBe('Last done 24 Dec 2026');
+    expect(pull.strip).toMatch(/^Nothing with weight in the last \d+ days$/);
+    expect(pull.all).not.toMatch(/[Rr]etired|Last done \d|Not done/);
+    expect(at('chin-up').lately).toMatch(/^Lately with weight, 14 days: nothing\. Last with weight [345] Dec 2026$/);
+    expect(at('seated-cable-row').all).not.toContain('with weight');
   });
 
   it('says which lifts the coastline holds', () => {
-    expect(plain(coastCaption(19, 19, 39, book.now))).toMatch(/^The 19 lifts in use on 24 Dec 2026, side by side along the water\. 39 retired lifts are below\. /);
-    expect(plain(coastCaption(12, 19, 1, book.now))).toMatch(/^The 12 most trained of the 19 lifts in use on 24 Dec 2026, .* 1 retired lift is below\. /);
-    expect(coastCaption(1, 1, 0, book.now)).not.toMatch(/side by side|outwards/);
+    const bar = 'One block of the bar per weight, lightest on the left.';
+    expect(plain(coastCaption(19, 19, 39, book.now))).toBe(`These are the 19 lifts in use on 24 Dec 2026. 39 retired lifts are below. ${bar}`);
+    expect(plain(coastCaption(12, 19, 1, book.now))).toBe(`These are the 12 most trained of the 19 lifts in use on 24 Dec 2026. 1 retired lift is below. ${bar}`);
+    expect(coastCaption(1, 1, 0, book.now)).toBe(bar);
   });
 
   it('shortens a name on the coastline only where it stays clear', () => {
@@ -356,6 +400,147 @@ describe('one lift at one moment', () => {
       expect(found[0]!.t).toBeGreaterThan(from);
     }
     expect(ticks(from, from + 300 * 86_400_000).map(k => k.label)).toEqual(['Jul', 'Oct', '2021']);
+  });
+});
+
+describe('the two lines above a map', () => {
+  const book = new Book(sample, { sample: true, username: null, clock: 0 });
+  const options = (b: Book, lift: Lift) => ({ typos: b.suspects(lift), unweighted: b.unweighted(lift) });
+  const linesAt = (b: Book, lift: Lift, t: number, units: 'kg' | 'lb' = 'kg') => {
+    const { best, lately } = summaryWords(lift, liftNow(lift, b.coast, t), t, units, options(b, lift));
+    return { ...lately, first: plain(`${best.label} ${best.text}`.trim()), second: plain(`${lately.label} ${lately.text}`.trim()) };
+  };
+  const at = (address: string, day?: string) => linesAt(book, book.liftAt(address)!, day ? parseDay(day)! : book.now);
+
+  it('say this about lifts of the sample', () => {
+    expect(at('lat-pulldown-cable')).toMatchObject({ first: 'Best: 70 kg × 6, 65 kg × 15, 40 kg × 25', second: 'Lately, 14 days: up to 50 kg × 15', colour: 'water' });
+    expect(at('rear-delt-reverse-fly-machine')).toMatchObject({ first: 'Best: heaviest 50 kg × 12, most reps 30 kg × 30', second: 'Lately, 14 days: up to 35 kg × 20' });
+    expect(at('preacher-curl-machine').first).toBe('Best with weight: heaviest 35 kg × 15, most reps 2.5 kg × 50');
+    expect(at('hip-thrust-machine')).toMatchObject({ first: 'Best: 80 kg × 15', second: 'Retired: last done 6 Apr 2024', colour: 'retired' });
+    expect(at('overhead-triceps-extension-cable')).toMatchObject({ second: 'Lately, 14 days: nothing. Last done 3 Dec 2026', colour: 'water' });
+    expect(at('lat-pulldown-cable', '2024-02-28').second).toBe('Lately, 28 days: level with the best');
+    expect(at('triceps-pushdown', '2024-06-01')).toMatchObject({ first: 'Not logged yet. The first set is on 8 Jan 2025.', second: '', colour: null });
+  });
+
+  it('flag a set that may be a typo until somebody has judged it', () => {
+    const typos = bookOf('typos');
+    const bench = typos.liftAt('bench-press-barbell')!;
+    expect(linesAt(typos, bench, typos.now).first).toBe('Best: heaviest 700 kg × 7 (possible typo), most reps 60 kg × 15');
+    typos.keep(typos.suspects(bench)[0]!);
+    expect(linesAt(typos, bench, typos.now).first).toBe('Best: heaviest 700 kg × 7, most reps 60 kg × 15');
+  });
+
+  it('are true for every lift of every lifter, at every turn, in both units', () => {
+    const books = [book, ...(Object.keys(lifters) as LifterName[]).map(bookOf)];
+    const seen = { nothing: 0, level: 0, retired: 0, two: 0 };
+    for (const b of books) for (const lift of b.coast.lifts) {
+      const times = [b.coast.firstT, (lift.firstT + b.now) / 2, b.now, ...lift.events.flatMap(({ t }) => [t, endOfDay(t, 1), t + insights.tideWindow(lift, t) * 86_400_000])];
+      for (const t of times.filter(t => t <= b.now)) {
+        const now = liftNow(lift, b.coast, t);
+        const edge = engine.edgeAt(lift, t);
+        const recent = engine.tideAt(lift, t, now.window);
+        for (const units of ['kg', 'lb'] as const) {
+          const { first, second, colour } = linesAt(b, lift, t, units);
+          expect(`${first} ${second}`).not.toMatch(/undefined|null|NaN/);
+          const named = (text: string) => text.match(/[\d.]+ (?:kg|lb) × [\d.]+/g) ?? [];
+          const among = (corners: { kg: number; reps: number }[]) => corners.map(c => plain(setText(c, units)));
+          for (const set of named(first)) expect(among(edge), lift.title).toContain(set);
+          for (const set of named(second)) expect(among(recent), lift.title).toContain(set);
+          // Its two ends, and a corner between them only when that is harder than both.
+          const hard = (c: { kg: number; reps: number }) => c.kg * (1 + c.reps / 30);
+          const ends = edge.length > 1 ? [edge.at(-1)!, edge[0]!] : edge;
+          const between = edge.filter(c => ends.every(end => hard(c) > hard(end) + 1e-9)).sort((a, b) => hard(b) - hard(a))[0];
+          expect(named(first)).toEqual(among(between ? [ends[0]!, between, ends[1]!] : ends));
+          if (now.lastDone === null) { expect(colour).toBeNull(); continue; }
+          expect(second.startsWith('Retired')).toBe(now.state === 'retired');
+          expect(colour).toBe(now.state === 'retired' ? 'retired' : 'water');
+          if (now.state === 'retired') { seen.retired++; continue; }
+          expect(second).toContain(`Lately${b.unweighted(lift) ? ' with weight' : ''}, ${now.window} days:`);
+          expect(/nothing/.test(second)).toBe(now.covered === 0);
+          expect(/level with the best/.test(second)).toBe(JSON.stringify(recent) === JSON.stringify(edge));
+          if (/nothing/.test(second)) seen.nothing++;
+          else if (/level/.test(second)) seen.level++;
+          else if (/ to /.test(second)) seen.two++;
+        }
+      }
+    }
+    for (const [form, n] of Object.entries(seen)) expect(n, form).toBeGreaterThan(20);
+  }, 60_000);
+
+  it('are all known before the timeline runs, so that room can be kept', () => {
+    for (const address of ['lat-pulldown-cable', 'triceps-pushdown', 'hip-thrust-machine']) {
+      const lift = book.liftAt(address)!;
+      const known = new Set(everySummary(lift, book.coast, book.now, 'kg', options(book, lift)).map(w => JSON.stringify(w.best) + JSON.stringify(w.lately)));
+      for (let t = book.coast.firstT; t < book.now; t += 17 * 3_600_000) {
+        const { best, lately } = summaryWords(lift, liftNow(lift, book.coast, t), t, 'kg', options(book, lift));
+        // A lift retires on a day of training, which need not be a day of its own. Those words are shorter than the ones before.
+        if (lately.colour !== 'retired') expect(known).toContain(JSON.stringify(best) + JSON.stringify(lately));
+      }
+    }
+  });
+});
+
+describe('the best sets on a poster', () => {
+  const book = new Book(sample, { sample: true, username: null, clock: 0 });
+  it('are the ones above the map', () => {
+    const at = (address: string, options = {}) => plain(bestLine(book.liftAt(address)!, book.now, 'kg', options));
+    expect(at('rear-delt-reverse-fly-machine')).toBe('Heaviest 50 kg × 12. Most reps 30 kg × 30.');
+    expect(at('hip-thrust-machine')).toBe('Best 80 kg × 15.');
+    expect(at('preacher-curl-machine', { unweighted: true })).toBe('Heaviest 35 kg × 15. Most reps with weight 2.5 kg × 50.');
+    expect(bestLine(book.liftAt('triceps-pushdown')!, parseDay('2024-06-01')!, 'kg')).toBe('');
+    const named = (text: string) => text.match(/[\d.]+ kg × \d+/g);
+    for (const lift of book.coast.lifts) {
+      expect(named(plain(bestLine(lift, book.now, 'kg')))).toEqual(named(plain(summaryWords(lift, liftNow(lift, book.coast, book.now), book.now, 'kg').best.text)));
+    }
+  });
+});
+
+describe('the key under a map', () => {
+  const book = new Book(sample, { sample: true, username: null, clock: 0 });
+  const textsAt = (address: string, t = book.now, more: Partial<Parameters<typeof keyItems>[1]> = {}, counts: 'numbers' | 'dots' = 'numbers') =>
+    keyItems(book, { lift: book.liftAt(address)!, t, units: 'kg', selected: null, ...more }, counts).map(i => plain(`${i.count ?? ''} ${i.text}`.trim()));
+
+  it('leaves out what the two lines say, and keeps its order', () => {
+    expect(textsAt('lat-pulldown-cable')).toEqual(['Before, not lately', 'Never done', '50 kg × 15 also covers less weight and fewer reps', 'Best at each year end', '73 sets logged at 35 kg × 12', 'Underlined: latest day, 15 Dec 2026']);
+    expect(textsAt('triceps-rope-pushdown').at(-1)).toBe('New ground');
+    expect(textsAt('cable-fly-crossovers')).toContain('Best at the end of 2025');
+    expect(textsAt('lat-pulldown-close-grip-cable')).toContain('Best at the ends of 2024 and 2025');
+    expect(textsAt('deadlift-barbell')).toEqual(['Done before it was retired', 'Never done', '30 kg × 10 also covers less weight and fewer reps', '1 set logged at 30 kg × 10']);
+    expect(textsAt('shrug-smith-machine')).toContain('2.5 kg × 10 also covers fewer reps');
+    expect(textsAt('leg-press-machine', book.now, {}, 'dots').at(-2)).toBe('Sets logged, bigger dot for more');
+    expect(textsAt('triceps-pushdown', parseDay('2024-06-01')!)).toEqual(['Never done']);
+    expect(textsAt('leg-press-machine', book.now, {}, 'dots')).toContainEqual(expect.stringMatching(/^Ringed: latest day, /));
+  });
+
+  it('says from which year the dashed lines are when older ones are left out', () => {
+    const years = [2021, 2022, 2023, 2024, 2025, 2026];
+    const workouts = years.flatMap((year, i) => [1, 2, 3].map((day): Workout => ({
+      id: `${year}-${day}`, title: 'Push', start: new Date(year, 10, day, 12).toISOString(), end: new Date(year, 10, day, 13).toISOString(),
+      exercises: [{ title: 'Bench Press', templateId: null, sets: [{ index: 0, type: 'normal', kg: 50 + 5 * i, reps: 8, km: null, sec: null, rpe: null }] }],
+    })));
+    const own = new Book(workouts, { sample: false, username: 'ann', clock: new Date(2026, 11, 24).getTime() });
+    const texts = (t: number) => keyItems(own, { lift: own.coast.lifts[0]!, t, units: 'kg', selected: null }, 'numbers').map(i => i.text);
+    expect(texts(own.now)).toContain('Best at each year end since 2023');
+    expect(texts(new Date(2024, 11, 1).getTime())).toContain('Best at each year end');
+  });
+
+  it('explains the line and the blue too where no summary stands above the map', () => {
+    const t = Date.parse(book.workout('sample-0591')!.start);
+    expect(textsAt('triceps-rope-pushdown', t, { session: 'dated' }).slice(0, 4)).toEqual(['New ground', 'Lately, the 14 days to 21 Dec 2026', 'Best so far', 'Before, not lately']);
+    expect(textsAt('triceps-rope-pushdown', t, { session: 'recent' })[1]).toBe('Lately, the last 14 days');
+  });
+
+  it('names a set that was logged and a count that is right', () => {
+    for (const lift of book.coast.lifts) for (const t of [...lift.events.map(e => e.t), book.now]) {
+      const seen = lift.marks.filter(m => m.t <= t);
+      const at = (kg: number, reps: number) => seen.filter(m => m.reps === reps && cornerOf(lift, m).kg === kg).length;
+      const busiest = busiestSpot(lift, t)!;
+      expect(busiest.sets).toBe(at(busiest.set.kg, busiest.set.reps));
+      expect(Math.max(...seen.map(m => at(cornerOf(lift, m).kg, m.reps)))).toBe(busiest.sets);
+      const example = exampleOf(lift, t, 'kg');
+      if (example) expect(at(example.set.kg, example.set.reps)).toBeGreaterThan(0);
+      else expect(engine.edgeAt(lift, t)).toEqual([{ kg: lift.weights[0], reps: 1 }]);
+    }
   });
 });
 

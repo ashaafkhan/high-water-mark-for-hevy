@@ -62,7 +62,9 @@ export class Book {
   }
 
   private rebuild() {
-    this.coast = this.record.hidden.length === 0 ? this.full : engine.buildCoast(this.workouts, new Set(this.record.hidden));
+    const coast = this.record.hidden.length === 0 ? this.full : engine.buildCoast(this.workouts, new Set(this.record.hidden));
+    // A set that was judged right is no typo anywhere, also where only the coast is looked at.
+    this.coast = { ...coast, lifts: coast.lifts.map(lift => (this.suspects(lift).length < lift.suspects.length ? { ...lift, suspects: this.suspects(lift) } : lift)) };
     this.lines.clear();
     this.opening = null;
   }
@@ -106,6 +108,14 @@ export class Book {
   suspects(lift: Lift): Mark[] {
     return lift.suspects.filter(m => !this.record.kept.includes(engine.markId(m)));
   }
+  /** True when the exercise was also done without a weight, as pull-ups are. Those sets are on no map. */
+  unweighted(lift: Lift): boolean {
+    return lift.bare.length > 0;
+  }
+  /** How many sets of this lift are hidden here. */
+  hiddenOn(lift: Lift): number {
+    return (this.full.lifts.find(l => l.key === lift.key)?.marks.length ?? 0) - lift.marks.length;
+  }
   /** Hidden sets with the lift they belong to, found in the full history. */
   hiddenMarks(): { title: string; mark: Mark }[] {
     if (this.record.hidden.length === 0) return [];
@@ -142,6 +152,8 @@ export class Book {
   }
   /** The last session by a moment, whatever was in it. */
   lastSession(t: number): number | null { return this.starts.find(start => start <= t) ?? null; }
+  /** How many sessions there were by a moment, whatever was in them. */
+  sessionsBy(t: number): number { return this.starts.filter(start => start <= t).length; }
   sessionHref(id: string): string {
     return hrefOf({ page: 'session', sample: this.sample, id: id === this.openingSession ? undefined : id });
   }
