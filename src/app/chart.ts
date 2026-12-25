@@ -80,7 +80,7 @@ export function shortKey(items: { colour: KeyColour | 'number' | 'dots'; text: s
   return h('ul', { class: 'key key-row' }, items.map(({ colour, text }) => h('li', { class: `key-${colour === 'number' || colour === 'dots' ? colour : colour === 'ink' ? 'line' : 'fill'}`, 'data-colour': `--map-${colour === 'number' || colour === 'dots' ? 'ink' : colour}` },
     h('span', { class: 'swatch', 'aria-hidden': 'true' }, colour === 'number' ? '7' : ''), h('span', {}, text))));
 }
-export function shortKeyOf(book: Book, { lift, t, units, dated }: Scene, counts: Counts): HTMLElement {
+export function shortKeyOf(book: Book, { lift, t, units, dated }: Scene, counts: Counts, every = false): HTMLElement {
   const items = legend(lift, engine, { t, units, retired: isRetired(book, lift, t), counts: counts ?? 'numbers' });
   const shown = new Set(items.map(item => item.colour));
   const days = insights.tideWindow(lift, t);
@@ -92,10 +92,10 @@ export function shortKeyOf(book: Book, { lift, t, units, dated }: Scene, counts:
     { colour: 'land', text: 'Never done' },
     { colour: 'accent', text: 'New ground' },
   ];
-  const found = all.filter(({ colour }) => shown.has(`--map-${colour}`));
-  const ringed = items.some(item => item.kind === 'text') ? ', ringed on the latest day' : '';
+  const found = all.filter(({ colour }) => (every ? colour !== 'retired' : shown.has(`--map-${colour}`)));
+  const ringed = every || items.some(item => item.kind === 'text') ? ', ringed on the latest day' : '';
   const sets = counts === 'dots' ? { colour: 'dots' as const, text: `Sets logged, larger for more${ringed}` } : { colour: 'number' as const, text: 'Sets logged there' };
-  return shortKey([...found, ...(shown.has('--map-ink') ? [sets] : [])]);
+  return shortKey([...found, ...(every || shown.has('--map-ink') ? [sets] : [])]);
 }
 export function updateShortKey(el: HTMLElement, book: Book, scene: Scene, counts: Counts): void {
   const next = shortKeyOf(book, scene, counts);
