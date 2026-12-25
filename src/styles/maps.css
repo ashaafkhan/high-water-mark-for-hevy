@@ -86,6 +86,7 @@ tbody th { font: 700 1.125rem/1.2 var(--figures); }
   .one { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 27vw); grid-template-rows: auto auto 1fr; column-gap: 36px; padding-top: 14px; }
   .one-map { grid-area: 1 / 1 / 3 / 2; align-self: start; display: flex; flex-direction: column; height: max(420px, calc(100dvh - var(--strip) - 92px)); }
   .one-map .map { flex: 1; height: 0; min-height: 0; }
+  .one-map .key-row { min-height: var(--key-room); align-content: start; }
   .one-head { grid-area: 1 / 2; display: block; margin-bottom: 0; }
   .one-head h1 { font-size: clamp(2.25rem, 3.4vw, 3.75rem); line-height: .95; }
   .look-up { margin-top: 2px; }
