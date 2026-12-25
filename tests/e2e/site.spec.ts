@@ -42,7 +42,7 @@ test('the sample, from the first page to a poster', async ({ page, hevyFor }) =>
   await expect(h1(page)).toContainText('Triceps Rope Pushdown: 40 kg × 20 for the first time.');
   await page.locator('.log-row summary').first().click();
   await page.getByRole('link', { name: 'All lifts' }).click();
-  await expect(h1(page)).toContainText(/^Latest new ground: /);
+  await expect(h1(page)).toContainText(/lifts done lately/);
   await page.locator('.tile a').first().click();
   await expect(page).toHaveURL(/\/sample\/lifts\/[a-z-]+$/);
   await page.getByRole('button', { name: 'Play the timeline' }).click();
@@ -58,13 +58,14 @@ test('the sample, from the first page to a poster', async ({ page, hevyFor }) =>
 });
 
 const DIRECT: [string, string | RegExp][] = [
-  ['/', /A map of how far/], ['/sample', /for the first time/], ['/sample/session', /for the first time/], ['/sample/lifts', /^Latest new ground: Triceps Rope Pushdown, 40.kg.×.20\.$/],
-  ['/sample/lifts?on=2025-11-20', /^Last session 17.Oct.2025\. Every mark stands\.$/], ['/sample/lifts/lat-pulldown-cable', /Lat Pulldown/],
+  ['/', /A map of how far/], ['/sample', /for the first time/], ['/sample/session', /for the first time/], ['/sample/lifts', /^17 of 19 lifts done lately\.$/],
+  ['/sample/lifts?on=2025-11-20', /^None of 19 lifts done lately\.$/], ['/sample/lifts/lat-pulldown-cable', /Lat Pulldown/],
   ['/sample/lifts/lat-pulldown-cable?on=2025-06-01', /Lat Pulldown/], ['/sample/how', /How it works/], ['/sample/data', /Your data/],
   ['/how', /How it works/], ['/data', /Your data/], ['/privacy', /Privacy notice/],
   ['/nope', /No page/], ['/sample/nope', /No page/], ['/sample/lifts/nope', /No lift/], ['/sample/session/nope', /No session/], ['/lifts/typed-by-hand', /No page/],
 ];
-test('every address opens directly and after a reload', async ({ page, hevyFor }) => {
+test('every address opens directly and after a reload', async ({ page, hevyFor, unknown }) => {
+  unknown.add('/nope').add('/lifts/typed-by-hand');
   await hevyFor('empty');
   for (const [path, words] of DIRECT) {
     await page.goto(path);
@@ -74,6 +75,8 @@ test('every address opens directly and after a reload', async ({ page, hevyFor }
   }
   await page.reload();
   await expect(h1(page)).toHaveText(/No page/);
+  await page.goto('/sample/lifts?on=2025-11-20');
+  await expect(page.locator('.latest')).toHaveText(/^Last session 17.Oct.2025\. Every mark stands\.$/);
 });
 
 test('a signed-out visitor is sent from private addresses to the first page', async ({ page, hevyFor }) => {
@@ -260,7 +263,7 @@ test('an outage shows the saved copy with its date, and its 30 days keep running
   await context.clock.setFixedTime(FIXTURE_NOW + 31 * DAY);
   await page.reload();
   await expect(page).toHaveURL('/', { timeout: 30_000 });
-  await expect(page.locator('.landing')).toContainText('not available right now');
+  await expect(page.locator('.landing')).toContainText('not open yet');
   expect(await stored(page)).toEqual({ local: [], history: 0, session: true });
 });
 
@@ -291,8 +294,11 @@ test('not open yet: the sample works and nothing offers to connect', async ({ pa
   await hevyFor('empty');
   site.open('not-open');
   await page.goto('/');
-  await expect(page.locator('.landing')).toContainText('not available right now');
+  await expect(page.locator('.landing')).toContainText('Connecting a Hevy account is not open yet. The sample shows every map.');
   await expect(page.getByRole('button', { name: 'Connect Hevy' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Explore the sample' }).click();
+  await page.locator('.banner').getByRole('link', { name: 'Start page' }).click();
+  await expect(page).toHaveURL('/');
   await page.goto('/api/login');
   await expect(page.locator('.notice')).toContainText('not open right now');
 });
@@ -307,10 +313,50 @@ test('on a phone the whole map, axis included, is above the timeline before anyt
   expect(map.y + map.height).toBeLessThanOrEqual(strip.y);
 });
 
+test('an ordinary last session leads on to the latest new ground, and keeps its id from the host', async ({ page, site, hevyFor }) => {
+  await hevyFor('ordinaryLast');
+  await connect(page);
+  await expect(page.locator('.log-new-ground')).toHaveCount(0);
+  const line = page.locator('.latest-ground');
+  await expect(line).toHaveText(/^Latest new ground: .+, [\d.]+.kg.×.\d+, on \d+.\w+.\d{4}\.$/);
+  expect(await line.getAttribute('href')).toMatch(/^\/session#./);
+  const [, lift, day] = /ground: (.+), [\d.]+.kg.×.\d+, on (.+)\.$/.exec((await line.textContent())!)!;
+  await line.click();
+  await expect(page).toHaveURL(/\/session#./);
+  await expect(page.locator('.kicker')).toContainText(day!);
+  await expect(h1(page)).toContainText(lift!);
+  // An older session was asked for, so nothing leads away from it.
+  await expect(line).toHaveCount(0);
+  await page.getByRole('link', { name: 'Session before' }).click();
+  await expect(line).toHaveCount(0);
+  const id = decodeURIComponent(new URL(page.url()).hash.slice(1));
+  expect(site.requested.filter(url => url.includes(id) || url.includes('ordinaryLast'))).toEqual([]);
+});
+
+test('a last session without a map leads to the latest one that has one', async ({ page, site, hevyFor }) => {
+  await hevyFor('bodyweightLast');
+  await connect(page);
+  await expect(h1(page)).toHaveText('Nothing in this session goes on a map.');
+  await expect(page.locator('.latest-ground')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Open the latest session with a map' }).click();
+  await expect(page).toHaveURL(/\/session#./);
+  await expect(page.locator('canvas.map').first()).toBeVisible();
+  expect(site.requested.filter(url => url.includes('bodyweightLast'))).toEqual([]);
+});
+
+test('a history without a map leads to the sample', async ({ page, hevyFor }) => {
+  await hevyFor('bodyweightOnly');
+  await connect(page);
+  await expect(page.getByRole('link', { name: 'Open the latest session with a map' })).toHaveCount(0);
+  await expect(page.locator('.latest-ground')).toHaveCount(0);
+  await page.getByRole('link', { name: 'See the sample' }).click();
+  await expect(page).toHaveURL('/sample/session');
+});
+
 const SIZES = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
 /** What the first view of each lifter must say. Every other lifter gets a sentence about a set. */
 const FIRST: Partial<Record<LifterName, RegExp>> = {
-  empty: /No sessions in Hevy yet/, oneWorkout: /the heaviest set of its first day/, bodyweightOnly: /Nothing in this session goes on a map/,
+  empty: /No sessions in Hevy yet/, oneWorkout: /the heaviest set of its first day/, bodyweightOnly: /Nothing in this session goes on a map/, bodyweightLast: /Nothing in this session goes on a map/,
 };
 for (const viewport of SIZES) {
   test.describe(`${viewport.width}x${viewport.height}`, () => {

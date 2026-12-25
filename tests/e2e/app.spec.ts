@@ -44,7 +44,8 @@ const PAGES = ['/', '/sample/session', '/sample/lifts', '/sample/lifts/lat-pulld
 
 for (const scheme of ['light', 'dark'] as const) {
   for (const width of [320, 1280]) {
-    test(`every page is accessible, ${scheme}, ${width} px`, async ({ page }) => {
+    test(`every page is accessible, ${scheme}, ${width} px`, async ({ page, unknown }) => {
+      unknown.add('/nope');
       test.setTimeout(90_000);
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
       await page.setViewportSize({ width, height: 700 });
@@ -74,7 +75,9 @@ test('moves between addresses, with back, focus and titles', async ({ page }) =>
   await page.getByRole('link', { name: 'Session before' }).click();
   await expect(page).toHaveURL(/\/sample\/session\/.+/);
   await page.getByRole('link', { name: 'All lifts' }).click();
-  await expect(h1(page)).toHaveText(/^Latest new ground: Triceps Rope Pushdown, 40.kg.×.20\.$/);
+  await expect(h1(page)).toHaveText('17 of 19 lifts done lately.');
+  await expect(page.locator('.level')).toHaveText('8 matched or beat a best in the last 14 days.');
+  await expect(page.locator('.latest')).toHaveText(/^Latest new ground: Triceps Rope Pushdown, 40.kg.×.20, on 21.Dec.2026\.$/);
   await page.locator('.tile a').nth(9).evaluate(el => el.scrollIntoView({ block: 'center' }));
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
   const y = await page.evaluate(() => scrollY);
@@ -238,9 +241,11 @@ test('login: denied, failed, not open, ended', async ({ page }) => {
   await expect(page.locator('.landing')).toContainText('Vercel');
   await page.goto('/?connect=failed');
   await expect(page.locator('.notice')).toContainText('did not finish');
+  await page.goto('/?connect=busy');
+  await expect(page.locator('.notice')).toContainText('try again in a few minutes');
   state.open = false;
   await page.goto('/');
-  await expect(page.locator('.landing')).toContainText('not available right now');
+  await expect(page.locator('.landing')).toContainText('not open yet. The sample shows every map.');
   await expect(page.getByRole('button', { name: 'Connect Hevy' })).toHaveCount(0);
 
   state.open = true;
@@ -388,12 +393,34 @@ test('the key and the words follow the moment shown', async ({ page }) => {
   await page.locator('.tiles-retired summary').click();
   await page.locator('.tiles-retired .tile a').first().click();
   await settled(page);
-  await expect(page.locator('.one-map .key')).toContainText('Retired lift');
+  await expect(page.locator('.one-map .key')).toContainText('Done before it was retired');
+  await expect(page.locator('.summary')).toContainText(/Retired: last done \d/);
   await expect(page.locator('.state')).toContainText('Last done');
   await expect(page.locator('.past')).toBeHidden();
   await page.getByRole('slider').focus();
   await page.keyboard.press('Home');
-  await expect(page.locator('.one-map .key')).not.toContainText('Retired lift');
+  await expect(page.locator('.one-map .key')).not.toContainText('retired');
+  await expect(page.locator('.summary')).not.toContainText('Retired');
+});
+
+test('the two lines above a map follow the day shown, and its panel explains the rest', async ({ page }) => {
+  await page.goto('/sample/lifts/lat-pulldown-cable');
+  await settled(page);
+  const summary = page.locator('.summary');
+  await expect(summary).toContainText(/Best: 70.kg.×.6, 65.kg.×.15, 40.kg.×.25/);
+  await expect(summary).toContainText(/Lately, 14 days: up to 50.kg.×.15/);
+  await expect(summary).not.toHaveAttribute('aria-live', /./);
+  await page.getByRole('button', { name: 'lb, pounds' }).click();
+  await expect(summary).toContainText(/, 88\.2.lb.×.25/);
+  await page.goto('/sample/lifts/lat-pulldown-cable?on=2025-11-20');
+  await expect(summary).toContainText(/nothing\. Last done \d+.Oct.2025/);
+  await page.locator('.one-below > :first-child summary', { hasText: 'How to read this map' }).click();
+  const panel = page.locator('.how-to-read');
+  await expect(panel).toContainText('It only moves outwards.');
+  await expect(panel).toContainText('lately means the last 14 days');
+  await expect(panel).toContainText('The marked gaps are days without training.');
+  await panel.getByRole('link', { name: 'How it works' }).click();
+  await expect(page).toHaveURL('/sample/how');
 });
 
 test('Just past the mark lists combinations never done, and each can be looked up', async ({ page }) => {
@@ -486,6 +513,179 @@ test('with forced colours the chosen option can still be told from the rest', as
   expect(new Set(swatches).size).toBeGreaterThan(2);
 });
 
+// ---------- The first page: still first, then moving ----------
+
+const date = (page: Page) => page.locator('.strip-date');
+const FINISHED = /24.Dec.2026/;
+/** The first page once it is known whether accounts can connect, which draws it again. */
+async function firstPage(page: Page) {
+  await hevy(page, 'empty', { signedIn: false });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Connect Hevy' })).toBeEnabled();
+  await settled(page);
+  await expect(page.locator('canvas.map')).toBeInViewport({ ratio: 0.6 });
+}
+const tapMap = async (page: Page, x = .3, y = .6) => {
+  const box = (await page.locator('canvas.map').boundingBox())!;
+  await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+};
+
+test('the first page rests on the finished map, plays once and rests again', async ({ page }) => {
+  await firstPage(page);
+  const from = Date.now();
+  const words = page.locator('.summary');
+  const result = (await words.textContent())!;
+  while (Date.now() - from < 5000) {
+    expect(await date(page).textContent()).toMatch(FINISHED);
+    await page.waitForTimeout(100);
+  }
+  await expect(page.getByRole('button', { name: 'Pause the timeline' })).toBeVisible();
+  await expect(date(page)).not.toHaveText(FINISHED);
+  // Somebody may be reading the result, so the words wait while the map moves.
+  for (let n = 0; n < 20; n++) {
+    expect(await words.textContent()).toBe(result);
+    await page.waitForTimeout(150);
+  }
+  await expect(page.getByRole('button', { name: 'Play the timeline' })).toBeVisible({ timeout: 18_000 - (Date.now() - from) });
+  await expect(date(page)).toHaveText(FINISHED);
+  await page.waitForTimeout(7500);
+  await expect(date(page)).toHaveText(FINISHED);
+});
+
+for (const [touch, act] of [
+  ['tap', (page: Page) => tapMap(page)],
+  ['key press', async (page: Page) => { await page.locator('canvas.map').focus(); await page.keyboard.press('ArrowRight'); }],
+  ['scroll', async (page: Page) => { await page.locator('canvas.map').hover(); await page.mouse.wheel(0, 20); }],
+] as const) {
+  test(`a ${touch} on the figure during the wait cancels the replay`, async ({ page }) => {
+    await firstPage(page);
+    await page.waitForTimeout(500);
+    await act(page);
+    const from = Date.now();
+    while (Date.now() - from < 8000) {
+      expect(await date(page).textContent()).toMatch(FINISHED);
+      await page.waitForTimeout(150);
+    }
+  });
+}
+
+test('with reduced motion the first page never moves', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await firstPage(page);
+  const from = Date.now();
+  while (Date.now() - from < 8000) {
+    expect(await date(page).textContent()).toMatch(FINISHED);
+    await page.waitForTimeout(150);
+  }
+});
+
+test('a tap on the first page is answered above the map, which stays where it is', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await firstPage(page);
+  await page.evaluate(() => document.fonts.ready);
+  const place = async () => JSON.stringify(await page.locator('canvas.map').boundingBox());
+  const before = await place();
+  const answer = page.locator('.summary [role=status]');
+  await expect(answer).toBeEmpty();
+  for (const [x, y] of [[.3, .6], [.9, .85], [.95, .05], [.12, .3]] as const) {
+    await tapMap(page, x, y);
+    await expect(answer).toHaveText(/^[\d.]+.kg.×.\d+\. (First reached \d+.\w+.\d{4}, (by|with)|Never done)/);
+    await expect(answer).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.summary .key-line')).toBeHidden();
+    await expect(page.locator('.figure-note')).not.toHaveAttribute('role');
+    await expect(page.locator('.figure-note')).toContainText('or heavier');
+    expect(await place()).toBe(before);
+  }
+  // The axes are outside the ground, so there is nothing to answer.
+  await tapMap(page, .5, .99);
+  await expect(answer).toBeEmpty();
+  await expect(page.locator('.summary .key-line')).toBeVisible();
+  await expect(page.locator('.figure-note')).toContainText('Tap a spot');
+  expect(await place()).toBe(before);
+});
+
+test('a tap during the automatic replay answers for the last day, and one during a replay asked for answers for that day', async ({ page }) => {
+  await firstPage(page);
+  await expect(page.getByRole('button', { name: 'Pause the timeline' })).toBeVisible({ timeout: 10_000 });
+  await expect(date(page)).toHaveText(/202[45]/);
+  await tapMap(page);
+  await expect(date(page)).toHaveText(FINISHED);
+  const answer = page.locator('.summary [role=status]');
+  await expect(answer).toHaveText(/First reached/);
+  await page.waitForTimeout(600);
+  await expect(date(page)).toHaveText(FINISHED);
+
+  await page.getByRole('button', { name: 'Play the timeline' }).click();
+  await expect(date(page)).toHaveText(/2024/);
+  await expect(answer).toBeEmpty();
+  await tapMap(page, .95, .05);
+  const stopped = (await date(page).textContent())!;
+  expect(stopped).not.toMatch(FINISHED);
+  await expect(answer).toHaveText(`${(await answer.locator('strong').textContent())!} Never done by ${stopped}.`);
+});
+
+test('an answer survives when it becomes known whether accounts can connect', async ({ page }) => {
+  await hevy(page, 'empty', { signedIn: false });
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/api/session', async route => { await held; await route.fallback(); });
+  await page.goto('/');
+  await settled(page);
+  await expect(page.locator('canvas.map')).toBeInViewport({ ratio: 0.6 });
+  await tapMap(page);
+  const answer = page.locator('.summary [role=status]');
+  await expect(answer).toHaveText(/First reached/);
+  const said = (await answer.textContent())!;
+  release();
+  await expect(page.getByRole('button', { name: 'Connect Hevy' })).toBeEnabled();
+  await page.waitForTimeout(8000);
+  await expect(answer).toHaveText(said);
+  await expect(date(page)).toHaveText(FINISHED);
+});
+
+test('the sample leads back to the start page once it is known that nobody can connect', async ({ page }) => {
+  const state = await hevy(page, 'empty', { signedIn: false, open: false });
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/api/session', async route => { await held; await route.fallback(); });
+  await page.goto('/sample/lifts');
+  await settled(page);
+  const link = (name: string) => page.locator('.banner').getByRole('link', { name, exact: true });
+  await expect(link('Use your own')).toBeVisible();
+  release();
+  await expect(link('Start page')).toBeVisible();
+  await expect(link('Use your own')).toHaveCount(0);
+  await page.getByRole('link', { name: 'How it works' }).first().click();
+  await expect(link('Start page')).toHaveAttribute('href', '/');
+
+  state.open = true;
+  await page.reload();
+  await settled(page);
+  await page.waitForTimeout(500);
+  await expect(link('Use your own')).toBeVisible();
+  // Without an answer nothing is known, so nothing changes.
+  state.dead = true;
+  await page.reload();
+  await settled(page);
+  await page.waitForTimeout(1500);
+  await expect(link('Use your own')).toBeVisible();
+});
+
+test('all lifts say what a heaviest-weight chart misses, at the end of the timeline only', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/sample/lifts');
+  await settled(page);
+  const story = page.locator('.story');
+  await expect(story).toHaveText(/^What a heaviest-weight chart misses311 of 592.sessions took new ground\. In 205 of them, no lift that took it had a new heaviest weight\. Latest example: 21.Dec.2026\.$/);
+  await expect(story).not.toBeInViewport();
+  await page.goto('/sample/lifts?on=2026-12-01');
+  await settled(page);
+  await expect(story).toBeHidden();
+  await page.goto('/sample/lifts');
+  await story.getByRole('link').click();
+  await expect(page.locator('.kicker')).toContainText(/21.Dec.2026/);
+});
+
 test('the first page shows its map on a phone without scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -538,6 +738,131 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     await settled(page);
     expect(await top()).toBe(at);
   });
+}
+
+const LONG_NAME = 'back-extension-weighted-hyperextension';
+const bottom = async (page: Page, selector: string) => { const box = (await page.locator(selector).first().boundingBox())!; return box.y + box.height; };
+
+test('on a phone the summary and the whole map of a lift are above the timeline', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const lift of ['lat-pulldown-cable', 'rear-delt-reverse-fly-machine']) {
+    await page.goto(`/sample/lifts/${lift}`);
+    await settled(page);
+    const strip = (await page.locator('.strip').boundingBox())!.y;
+    expect(await bottom(page, '.summary')).toBeLessThanOrEqual((await page.locator('canvas.map').boundingBox())!.y);
+    expect(await bottom(page, 'canvas.map')).toBeLessThanOrEqual(strip);
+    if (lift === 'lat-pulldown-cable') expect(await bottom(page, '.one-map .key')).toBeLessThanOrEqual(strip);
+  }
+});
+
+test('on a small phone too, for a name of one line and of two, in both units', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  for (const lift of ['lat-pulldown-cable', 'rear-delt-reverse-fly-machine']) for (const unit of ['kg, kilograms', 'lb, pounds']) {
+    await page.goto(`/sample/lifts/${lift}`);
+    await settled(page);
+    await page.getByRole('button', { name: unit }).click();
+    await settled(page);
+    expect(await bottom(page, 'canvas.map'), `${lift} ${unit}`).toBeLessThanOrEqual((await page.locator('.strip').boundingBox())!.y);
+    expect((await page.locator('canvas.map').boundingBox())!.height).toBeGreaterThanOrEqual(192);
+  }
+});
+
+test('on a phone the coastline starts high enough to be seen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/sample/lifts');
+  await settled(page);
+  expect((await page.locator('.coast').boundingBox())!.y).toBeLessThanOrEqual(385);
+});
+
+test('a short phone shows a good part of the coastline on its first screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/sample/lifts');
+  await settled(page);
+  await expect(h1(page)).toHaveText('17 of 19 lifts done lately.');
+  await expect(page.locator('.rule')).toContainText('one of the 12 most trained');
+  const strip = (await page.locator('.strip').boundingBox())!.y;
+  expect(strip - (await page.locator('.coast').boundingBox())!.y).toBeGreaterThan(185);
+  // The sentence about the bests keeps no empty line below it.
+  expect((await page.locator('.level').boundingBox())!.height).toBeLessThan(25);
+});
+
+test('every break has a label that touches no other, on a small phone and with large text', async ({ page }) => {
+  const labels = () => page.locator('.tl-break:not([hidden]) .tl-days').evaluateAll(all => all.map(el => {
+    const { left, right } = el.getBoundingClientRect();
+    return { left, right, text: el.textContent!.replace(/\s/g, ' ') };
+  }));
+  await page.setViewportSize({ width: 360, height: 640 });
+  for (const path of ['/sample/lifts', '/sample/lifts/lat-pulldown-cable']) {
+    await page.goto(path);
+    await settled(page);
+    expect((await labels()).map(l => parseInt(l.text))).toEqual([35, 28, 44, 45, 28]);
+    expect((await labels())[0]!.text).toMatch(/ off$/);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await expect.poll(async () => (await labels())[0]!.text).toMatch(/^35 d( off)?$/);
+  const found = await labels();
+  found.slice(1).forEach((label, i) => expect(label.left).toBeGreaterThanOrEqual(found[i]!.right));
+});
+
+test('a lift says that some of its sets are hidden, also after coming back to it', async ({ page }) => {
+  await page.goto('/sample/lifts/lat-pulldown-cable');
+  await settled(page);
+  await expect(page.locator('.hidden-note')).toHaveCount(0);
+  await page.locator('canvas.map').focus();
+  await page.getByRole('button', { name: 'Heavier' }).click();
+  await page.locator('.spot-sets summary').click();
+  await page.getByRole('button', { name: /^Hide the set of/ }).first().click();
+  await page.reload();
+  await settled(page);
+  await expect(page.locator('.hidden-note')).toHaveText(/^1.set of this lift is hidden here\. The map, dates and counts leave it out\. Show hidden sets$/);
+});
+
+test('a long name can be shown whole on a phone, below Change lift', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`/sample/lifts/${LONG_NAME}`);
+  await settled(page);
+  const whole = page.getByRole('button', { name: 'Show the whole name' });
+  await expect(whole).toBeVisible();
+  const change = (await page.getByRole('button', { name: 'Change lift' }).boundingBox())!;
+  expect((await whole.boundingBox())!.y).toBeGreaterThanOrEqual(change.y + change.height);
+  await whole.click();
+  await expect(whole).toHaveCount(0);
+  // The ends of the letters may reach a few pixels past the last line, never a whole line.
+  expect(await h1(page).evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThan(8);
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+  for (const path of ['/', '/sample/lifts/lat-pulldown-cable', '/sample/lifts/single-arm-triceps-pushdown-cable']) {
+    test(`the map of ${path} stays put all through a replay, ${viewport.width} px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await hevy(page, 'empty', { signedIn: false });
+      await page.goto(path);
+      await settled(page);
+      await expect(page.locator('canvas.map')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      if (path === '/') await expect(page.getByRole('button', { name: 'Connect Hevy' })).toBeEnabled();
+      await page.getByRole('button', { name: /^Play/ }).click();
+      await expect(page.getByRole('button', { name: 'Pause the timeline' })).toBeVisible();
+      const seen = await page.evaluate(() => new Promise<{ places: string[]; words: number }>(done => {
+        const places = new Set<string>();
+        const words = new Set<string>();
+        const from = performance.now();
+        const look = () => {
+          const box = document.querySelector('canvas.map')!.getBoundingClientRect();
+          // What follows the key stays where it is as well.
+          const after = document.querySelector('.figure-note, .look-up')!.getBoundingClientRect().top + scrollY;
+          places.add(`${Math.round(box.top + scrollY)}/${Math.round(box.height)}/${Math.round(after)}`);
+          words.add(document.querySelector('.summary')!.textContent!);
+          if (performance.now() - from < 24_000 && document.querySelector('[aria-label="Pause the timeline"]')) requestAnimationFrame(look);
+          else done({ places: [...places], words: words.size });
+        };
+        look();
+      }));
+      expect(seen.words).toBeGreaterThan(3);
+      expect(seen.places).toHaveLength(1);
+    });
+  }
 }
 
 for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1280, height: 800 }]) {
@@ -639,8 +964,8 @@ test('with very large text the coastline keeps every name whole and the timeline
 test('the colours in the key of All lifts are the ones on the picture', async ({ page }) => {
   await page.goto('/sample/lifts');
   await settled(page);
-  await expect(page.locator('.coast-frame .key-row')).toContainText('New ground, the last time that lift was done');
-  await expect(page.locator('.coast-frame .key-row')).not.toContainText('Retired');
+  await expect(page.locator('.coast-frame')).toContainText('New ground, last time');
+  await expect(page.locator('.coast-frame .key-row').last()).not.toContainText('Retired');
   await expect(page.locator('.tile', { hasText: 'Triceps Rope Pushdown' }).first()).toContainText(/New ground: 40.kg.×.20/);
 });
 
