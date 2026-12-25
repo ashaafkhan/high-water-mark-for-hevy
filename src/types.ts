@@ -24,9 +24,11 @@ export interface Lift {
   weights: number[];
   edge: Corner[]; events: EdgeEvent[];
   suspects: Mark[];
+  /** Start of every workout where the exercise was also done without a weight, as pull-ups are. Those sets are on no map. */
+  bare: number[];
 }
 export interface NotMapped { title: string; reason: NotMappedReason; sets: number }
-export interface Coast { lifts: Lift[]; notMapped: NotMapped[]; workouts: number; firstT: number; lastT: number }
+export interface Coast { lifts: Lift[]; notMapped: NotMapped[]; workouts: number; firstT: number; lastT: number; /** Start of every workout, oldest first, whatever was in it. */ starts: number[] }
 
 export interface FirstReached { mark: Mark; daysAgo: number }
 
