@@ -563,6 +563,27 @@ for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }
   });
 }
 
+test('one lift keeps the height of its map all through a replay on a laptop', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/sample/lifts/rear-delt-reverse-fly-machine');
+  await settled(page);
+  await page.getByRole('button', { name: /^Play/ }).click();
+  const seen = await page.evaluate(() => new Promise<{ heights: number[]; keys: number }>(done => {
+    const heights = new Set<number>();
+    const keys = new Set<string>();
+    const from = performance.now();
+    const look = () => {
+      heights.add(Math.round(document.querySelector('.one-map canvas')!.getBoundingClientRect().height));
+      keys.add(document.querySelector('.one-map .key-row')!.textContent!);
+      if (performance.now() - from < 12_000) requestAnimationFrame(look);
+      else done({ heights: [...heights], keys: keys.size });
+    };
+    look();
+  }));
+  expect(seen.keys).toBeGreaterThan(1);
+  expect(seen.heights).toHaveLength(1);
+});
+
 test('on a phone the first screen of a session holds the whole map, its weights and the start of its key', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/sample/session');
