@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Development page for the map renderer. Run `npm run dev`, then open /src/map/demo.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Map renderer</title>
+<style>
+  body { margin: 0; background: var(--map-land); color: var(--map-ink); font: 500 15px/1.35 "Barlow Condensed", sans-serif; }
+  header, #words, #legend { padding: 8px 12px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  select, button { font: inherit; color: inherit; background: var(--map-land); border: 1px solid; padding: 6px 10px; }
+  #time { flex: 1 1 200px; }
+  canvas { display: block; }
+  #map { width: 100%; height: min(56vh, 620px); }
+  #map:focus-visible { outline: 2px solid var(--map-accent); outline-offset: -2px; }
+  #minis { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 14px 12px; padding: 12px; }
+  #minis canvas { width: 100%; aspect-ratio: 1 / 0.95; }
+  #legend { display: grid; gap: 4px; margin: 0; list-style: none; }
+  #legend i { display: inline-block; width: 18px; height: 11px; margin-right: 8px; border: 1px solid; }
+</style>
+</head>
+<body>
+<header>
+  <select id="lift" aria-label="Lift"></select>
+  <button id="play">Replay</button><button id="units">kg / lb</button><button id="theme">Light / night</button>
+  <input id="time" type="range" aria-label="Date"><output id="date"></output>
+</header>
+<canvas id="map" role="img"></canvas>
+<p id="words" aria-live="polite"></p>
+<ul id="legend"></ul>
+<div id="minis"></div>
+<script type="module" src="./demo.ts"></script>
+</body>
+</html>

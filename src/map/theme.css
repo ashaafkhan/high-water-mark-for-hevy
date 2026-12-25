@@ -1,0 +1,57 @@
+/* Colours and faces the map canvas reads. Light chart by default; night chart from the system or from data-theme on the root. */
+:root {
+  --map-land: #f0d285;
+  --map-shore: #a3be8c;
+  --map-water: #8cc4dc;
+  --map-deep: #d9eef3;
+  --map-coast: #1f6484;
+  --map-ink: #14222d;
+  --map-paper: #fff9e8;
+  --map-grid: #14222d1f;
+  --map-count: #26391f;
+  --map-count-wet: #0b3a52;
+  --map-accent: #86084b;
+  --map-retired: #dcc78c;
+  --map-retired-ink: #5a4f2c;
+  --map-figures: "Barlow Condensed";
+  --map-lettering: "Newsreader";
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --map-land: #2b2618;
+    --map-shore: #2f4a34;
+    --map-water: #1b5673;
+    --map-deep: #0b2536;
+    --map-coast: #7cc3e0;
+    --map-ink: #f0e3bf;
+    --map-paper: #14181a;
+    --map-grid: #f0e3bf1c;
+    --map-count: #c9d9b4;
+    --map-count-wet: #d6eef8;
+    --map-accent: #ffb3d6;
+    --map-retired: #393322;
+    --map-retired-ink: #b9ab82;
+  }
+}
+
+/* Swatches of the key that a flat colour cannot show. They repeat what paint.ts draws. */
+.key li[data-colour="--map-water"] .swatch { background: linear-gradient(to bottom, var(--map-water), var(--map-deep) 80%); }
+.key li[data-colour="--map-retired"] .swatch { background: repeating-linear-gradient(-45deg, var(--map-retired-ink) 0 1px, transparent 1px 5px) var(--map-retired); }
+.key li.key-text .swatch { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+
+:root[data-theme="dark"] {
+  --map-land: #2b2618;
+  --map-shore: #2f4a34;
+  --map-water: #1b5673;
+  --map-deep: #0b2536;
+  --map-coast: #7cc3e0;
+  --map-ink: #f0e3bf;
+  --map-paper: #14181a;
+  --map-grid: #f0e3bf1c;
+  --map-count: #c9d9b4;
+  --map-count-wet: #d6eef8;
+  --map-accent: #ffb3d6;
+  --map-retired: #393322;
+  --map-retired-ink: #b9ab82;
+}
