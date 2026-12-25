@@ -13,13 +13,13 @@ export const LEGAL: {
   /** The lawful basis for each purpose, as proposed in docs/PRIVACY-DRAFT.md. A person has to confirm them. */
   basis: { account: string; records: string; confirmed: boolean };
 } = {
-  updated: '25 Dec 2026',
-  operator: null,
-  contact: null,
+  updated: '26 Dec 2026',
+  operator: 'Ashaaf Khan',
+  contact: 'ashaaf92@gmail.com',
   hostRegion: 'Frankfurt, Germany',
   logPeriod: null,
   trainingOff: true,
-  basis: { account: 'performing our agreement with you', records: 'our legitimate interest in a safe service', confirmed: false },
+  basis: { account: 'performing our agreement with you', records: 'our legitimate interest in a safe service', confirmed: true },
 };
 
 /** What is still missing before real accounts may connect. */
