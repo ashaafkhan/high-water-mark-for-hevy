@@ -1,7 +1,7 @@
 // Words that say what a map shows. Plain text: set it with textContent, or escape it.
 import type { Corner, Engine, Lift, Units } from '../types';
 import { dateText, plural, setText, weight, weightNumber } from './format';
-import { buildChart, frameAt, tidelines, type Chart, type Frame } from './frame';
+import { buildChart, frameAt, linesSince, tidelines, type Chart, type Frame } from './frame';
 
 export interface DescribeOptions {
   t: number; units: Units; retired?: boolean;
@@ -28,7 +28,7 @@ function lastDone(lift: Lift, frame: Frame, units: Units): string {
   const last = lift.marks[frame.seen - 1];
   if (!last) return '';
   const sets = [...new Set(lift.marks.slice(frame.latestFrom, frame.seen).map(m => setText(m, units)))];
-  return `Last done ${dateText(last.t)}${sets.length > 0 ? `, with ${list(sets)}` : ''}.`;
+  return `Last done${lift.bare.length > 0 ? ' with weight' : ''} ${dateText(last.t)}${sets.length > 0 ? `, with ${list(sets)}` : ''}.`;
 }
 
 /** Text equivalent of a map at one moment, in one paragraph. */
@@ -46,7 +46,7 @@ export function describeMap(lift: Lift, engine: Engine, { t, units, retired = fa
     `High-water mark: ${edgeText(frame.edge, units)}.`,
   ];
   if (frame.retired) parts.push(`Retired. ${lastDone(lift, frame, units)}`);
-  else if (frame.tide.length === 0) parts.push(`No sets in the ${frame.windowDays} days before, so there is no current tide. ${lastDone(lift, frame, units)}`);
+  else if (frame.tide.length === 0) parts.push(`No sets${lift.bare.length > 0 ? ' with weight' : ''} in the ${frame.windowDays} days before, so there is no current tide. ${lastDone(lift, frame, units)}`);
   else {
     parts.push(`Current tide, from the last ${frame.windowDays} days: ${edgeText(frame.tide, units)}. ${lastDone(lift, frame, units)}`);
     if (frame.before) {
@@ -84,6 +84,18 @@ export interface LegendItem {
   /** `text` is a count of the latest day. `number` and `dots` are counts in general. */
   kind: 'fill' | 'line' | 'dashes' | 'text' | 'number' | 'dots' | 'note';
   text: string;
+}
+
+/** What is on the map at this moment, for a key that the page writes. */
+export interface Shown { water: boolean; shore: boolean; retired: boolean; ground: boolean; /** Labels of the dashed lines. */ lines: string[]; /** The first year drawn, when older lines are left out. */ since: number | null }
+export function shownOn(lift: Lift, engine: Engine, { t, retired = false }: Pick<DescribeOptions, 't' | 'retired'>): Shown {
+  const chart = chartOf(lift, engine);
+  const frame = frameAt(chart, engine, t, retired);
+  const past = frame.edgeHeights.some((h, i) => h > frame.tideHeights[i]!);
+  return {
+    water: frame.tide.length > 0, shore: past && !frame.retired, retired: past && frame.retired, ground: frame.before !== null,
+    lines: tidelines(chart, frame).map(line => line.label), since: linesSince(chart, frame),
+  };
 }
 
 /** Explains only what the map shows at this moment. */

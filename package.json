@@ -14,6 +14,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "e2e": "npm run build && playwright test -c tests/e2e/playwright.config.ts --project=checks",
+    "share": "node scripts/make-share.mjs",
     "shots": "npm run build && playwright test -c tests/e2e/playwright.config.ts --project=shots"
   },
   "devDependencies": {

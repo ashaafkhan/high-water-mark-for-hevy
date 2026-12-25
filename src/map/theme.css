@@ -36,8 +36,8 @@
 }
 
 /* Swatches of the key that a flat colour cannot show. They repeat what paint.ts draws. */
-.key li[data-colour="--map-water"] .swatch { background: linear-gradient(to bottom, var(--map-water), var(--map-deep) 80%); }
-.key li[data-colour="--map-retired"] .swatch { background: repeating-linear-gradient(-45deg, var(--map-retired-ink) 0 1px, transparent 1px 5px) var(--map-retired); }
+:is(.key li, .summary p)[data-colour="--map-water"] .swatch { background: linear-gradient(to bottom, var(--map-water), var(--map-deep) 80%); }
+:is(.key li, .summary p)[data-colour="--map-retired"] .swatch { background: repeating-linear-gradient(-45deg, var(--map-retired-ink) 0 1px, transparent 1px 5px) var(--map-retired); }
 .key li.key-text .swatch { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
 
 :root[data-theme="dark"] {

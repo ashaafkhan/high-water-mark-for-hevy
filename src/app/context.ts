@@ -4,7 +4,7 @@ import type { Route } from './router';
 import type { Lift, Session } from '../types';
 
 /** What the landing page has to explain when somebody arrives from a login that did not work out. */
-export type Notice = 'denied' | 'failed' | 'closed' | 'expired' | 'ended' | 'disconnected' | 'unfinished';
+export type Notice = 'denied' | 'failed' | 'busy' | 'closed' | 'expired' | 'ended' | 'disconnected' | 'unfinished';
 
 /** Everything a view may use. Views never reach the router, the storage or the data source themselves. */
 export interface Context {
@@ -31,6 +31,8 @@ export interface Context {
 export interface View {
   /** Shown in the browser tab, before the product name. */
   title: string;
+  /** It stands in for the page of its address, so the tab does not carry that page's name. */
+  standIn?: boolean;
   /** The lift this page is about. The One lift tab leads there. */
   lift?: Lift;
   main: Node[];

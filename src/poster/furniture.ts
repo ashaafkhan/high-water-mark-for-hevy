@@ -1,4 +1,5 @@
 // The parts both charts share: colours, frame, key, tide rose and tide record.
+import type { SummaryOptions } from '../app/words';
 import { BRAND } from '../brand';
 import { breaks, tideLine } from '../insights';
 import type { Lift, Units, Workout } from '../types';
@@ -23,7 +24,7 @@ export const PALETTES: Record<Theme, Palette> = {
   },
 };
 
-export interface Request { kind: Kind; t: number; units: Units; theme: Theme; caption?: string; address: string }
+export interface Request { kind: Kind; t: number; units: Units; theme: Theme; caption?: string; address: string; summary?: SummaryOptions }
 /** What a design needs to know about its sheet. `u` scales line weights and small type. */
 export interface Spec { w: number; h: number; u: number; size: string; edge: number; foot: number; band: number; bar: number }
 export const SPECS: Record<Kind, Spec> = {
@@ -49,11 +50,11 @@ export function frame(sheet: Sheet, spec: Spec, colours: Palette, address: strin
 const RINGS = 5;
 const shades = ({ water, deep }: Palette) => Array.from({ length: RINGS + 1 }, (_, i) => mix(water, deep, i / RINGS));
 
-/** `shades` divides the swatch into steps, left to right. */
-export interface KeyEntry { fill: string; text: string; sample?: string; shades?: string[] }
+/** `shades` divides the swatch into steps, left to right. `sign` draws a line or a ring in the colour instead of an area. */
+export interface KeyEntry { fill: string; text: string; sample?: string; shades?: string[]; sign?: 'line' | 'dashes' | 'ring' }
 /** The blue swatch, in every shade the chart uses. When the chart itself holds no water, blue is only in the record at the foot. */
 export const waterKey = (colours: Palette, onChart: string | false, hasRecord: boolean): KeyEntry[] =>
-  onChart ? [{ fill: colours.deep, shades: shades(colours), text: onChart }] : hasRecord ? [{ fill: colours.water, text: 'Matched lately, in the strip below' }] : [];
+  onChart ? [{ fill: colours.deep, shades: shades(colours), text: onChart }] : hasRecord ? [{ fill: colours.water, text: 'Lately, in the strip below' }] : [];
 
 /** Whether the record ever shows land above the tide. It holds every moment either of them changed. */
 export const recordHasLand = (lifts: Lift[], from: number, to: number) => tideLine(lifts, from, to, 2).some(p => p.covered < p.reached);
@@ -61,12 +62,15 @@ export const recordHasLand = (lifts: Lift[], from: number, to: number) => tideLi
 /** Rows of swatches, left to right. Returns the baseline of the last row. */
 export function key(sheet: Sheet, colours: Palette, entries: KeyEntry[], box: { x: number; y: number; w: number }, size: number): number {
   let { x, y } = box;
-  for (const { fill, text, sample, shades: steps } of entries) {
-    const swatch = size * 1.35;
+  for (const { fill, text, sample, shades: steps, sign } of entries) {
+    const swatch = sample ? Math.max(size * 0.6, sheet.measure(sample, { face: 'bold', size })) : sign === 'ring' ? size : size * 1.35;
     const width = swatch + size * 0.4 + sheet.measure(text, { size });
     if (x > box.x && x + width > box.x + box.w) { x = box.x; y += size * 1.5; }
     if (sample) sheet.text(sample, x + swatch / 2, y, { face: 'bold', size, fill, anchor: 'middle' });
-    else {
+    else if (sign === 'ring') sheet.circle(x + swatch / 2, y - size * 0.34, size * 0.44, { fill: 'none', stroke: fill, 'stroke-width': size * 0.13 });
+    else if (sign) {
+      sheet.lines([[x, y - size * 0.34, x + swatch, y - size * 0.34]], { stroke: fill, 'stroke-width': size * (sign === 'line' ? 0.24 : 0.09), 'stroke-dasharray': sign === 'dashes' ? `${sheet.n(size * 0.36)} ${sheet.n(size * 0.135)}` : undefined });
+    } else {
       const box = { x, y: y - size * 0.72, w: swatch, h: size * 0.76 };
       steps?.forEach((shade, i) => sheet.rect({ ...box, x: x + swatch * i / steps.length, w: swatch * (steps.length - i) / steps.length }, { fill: shade }));
       sheet.rect(box, { fill: steps ? 'none' : fill, stroke: colours.ink, 'stroke-width': size * 0.05 });

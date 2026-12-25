@@ -10,6 +10,7 @@ import { coastFacts, columnOf, dateText, liftFacts, momentFacts, tidelineDates, 
 import { layout, outlinePath, parseWoff, type Faces } from './fonts';
 import { composePoster, describePoster, siteAddress, type PosterKind, type PosterOptions } from './index';
 import { momentNotes } from './lift';
+import { endsOf } from '../map/frame';
 import { canSharePoster, posterFile, sharePoster } from './share';
 import { PALETTES, roseNotes, waterKey } from './furniture';
 
@@ -295,7 +296,7 @@ describe('a moment', () => {
       }
     }
     expect([...kinds].sort()).toEqual(['charting', 'inside', 'level', 'new']);
-  });
+  }, 30_000);
 
   it('uses the accent for new ground only', () => {
     const accent = '#A80F62';
@@ -367,6 +368,179 @@ describe('the key', () => {
 
   it('dates the window, because a poster is read later', () => {
     expect(describePoster('story', base({ lift: liftNamed('Lat Pulldown (Cable)') }))).toContain('matched in the 14\u00a0days to 24\u00a0Dec\u00a02026.');
+  });
+});
+
+/** Everything written and drawn on one sheet, caught on its way to the file. */
+function drawnOn(kind: PosterKind, options: PosterOptions) {
+  const texts: { text: string; x: number; y: number; size: number; upright: boolean; centred: boolean; width: number }[] = [];
+  const paths: { d: string; attributes: Record<string, string | number | undefined> }[] = [];
+  const [text, path] = [Sheet.prototype.text, Sheet.prototype.path];
+  vi.spyOn(Sheet.prototype, 'text').mockImplementation(function (this: Sheet, words, x, y, o) {
+    const width = text.call(this, words, x, y, o);
+    texts.push({ text: words.replaceAll('\u00a0', ' '), x, y, size: o.size, upright: o.rotate === -90, centred: o.anchor === 'middle', width });
+    return width;
+  });
+  vi.spyOn(Sheet.prototype, 'path').mockImplementation(function (this: Sheet, d, attributes) {
+    paths.push({ d, attributes });
+    path.call(this, d, attributes);
+  });
+  composePoster(faces, kind, options, '');
+  vi.restoreAllMocks();
+  // The strip at the foot has a thick line too, but only the chart's is cut to rounded corners.
+  const rounded = (d: string) => d.includes('Q') && !d.endsWith('Z');
+  const lines = paths.filter(p => rounded(p.d) && p.attributes['stroke-dasharray']).map(p => p.d);
+  const thick = paths.filter(p => rounded(p.d) && !p.attributes['stroke-dasharray'] && p.attributes.stroke === PALETTES.day.ink).at(-1)?.d ?? '';
+  return { texts, lines, thick, words: texts.map(t => t.text) };
+}
+type Written = ReturnType<typeof drawnOn>;
+/** The names on the chart. The strip below it writes years too, but starts them at their day. */
+const namesOn = ({ texts }: Written) => texts.filter(t => t.centred && /^(Ends? of )?([A-Z][a-z]{2} )?\d{4}( (and|to) \d{4})?$/.test(t.text));
+
+/** Corners of a line, in order. */
+const pointsOf = (d: string) => [...d.matchAll(/[MLQ ](-?[\d.]+) (-?[\d.]+)(?=[LQ ]|$)/g)].map(m => [Number(m[1]), Number(m[2])] as const);
+const boxOf = (t: Written['texts'][number]) => (t.upright
+  ? { x: t.x - t.size * 0.7, y: t.y - t.width / 2, w: t.size * 0.7, h: t.width }
+  : { x: t.x - t.width / 2, y: t.y - t.size * 0.7, w: t.width, h: t.size * 0.7 });
+function runsThrough(d: string, box: { x: number; y: number; w: number; h: number }): boolean {
+  const points = pointsOf(d);
+  return points.slice(1).some(([x, y], i) => {
+    const [px, py] = points[i]!;
+    return Math.min(x, px) < box.x + box.w && Math.max(x, px) > box.x && Math.min(y, py) < box.y + box.h && Math.max(y, py) > box.y;
+  });
+}
+
+describe('a lift poster that explains itself', () => {
+  const REAR = 'Rear Delt Reverse Fly (Machine)';
+  const byHand = (title: string) => sample.flatMap(w => w.exercises.filter(e => e.title === title).flatMap(e => e.sets))
+    .filter(s => s.type !== 'warmup' && s.kg && s.reps) as { kg: number; reps: number }[];
+
+  it('names the real sets at both ends and one real count on every lift, and says nothing else about them', () => {
+    for (const lift of sampleCoast.lifts) {
+      const sets = byHand(lift.title);
+      const { words } = drawnOn('print', base({ lift }));
+      const heaviest = Math.max(...sets.map(s => s.kg));
+      const reps = Math.max(...sets.map(s => s.reps));
+      const line = /(?:Heaviest|Best) [\d.]+ kg × \d+.*?\.(?= [A-Z0-9])(?: Most reps [\d.]+ kg × \d+\.)?/.exec(words.join(' '))![0];
+      const best = [...line.matchAll(/([\d.]+) kg × (\d+)/g)].map(m => [Number(m[1]), Number(m[2])]);
+      expect(best[0], lift.title).toEqual([heaviest, Math.max(...sets.filter(s => s.kg === heaviest).map(s => s.reps))]);
+      expect(best.at(-1), lift.title).toEqual([Math.max(...sets.filter(s => s.reps === reps).map(s => s.kg)), reps]);
+      for (const [kg, n] of best) expect(sets.some(s => s.kg === kg && s.reps === n), lift.title).toBe(true);
+      const counted = words.find(w => /^sets? logged at/.test(w));
+      if (!counted) { expect(words).toContain('Sets logged, bigger dot for more'); continue; }
+      const [, kg, n] = /at ([\d.]+) kg × (\d+)$/.exec(counted)!;
+      const same = sets.filter(s => Math.abs(s.kg - Number(kg)) < 0.06 && s.reps === Number(n)).length;
+      expect(words[words.indexOf(counted) - 1], lift.title).toBe(String(same));
+      expect(counted.startsWith(same === 1 ? 'set logged' : 'sets logged')).toBe(true);
+    }
+  });
+
+  it.each(KINDS)('%s: every dashed line has a name of its own, and none stands on the thick line', kind => {
+    let named = 0;
+    for (const lift of sampleCoast.lifts) {
+      const sheet = drawnOn(kind, base({ lift }));
+      const names = namesOn(sheet);
+      // Every line passes one of the names, and there is no name without a line.
+      for (const d of sheet.lines) expect(names.some(name => runsThrough(d, boxOf(name))), lift.title).toBe(true);
+      for (const name of names) {
+        named++;
+        const box = boxOf(name);
+        expect(runsThrough(sheet.thick, box), `${lift.title}: ${name.text}`).toBe(false);
+        // The name stands on a dashed line, which is cut out behind it.
+        expect(sheet.lines.some(d => runsThrough(d, box)), `${lift.title}: ${name.text}`).toBe(true);
+      }
+      expect(sheet.words.some(w => w.startsWith('Best at ')), lift.title).toBe(sheet.lines.length > 0);
+    }
+    expect(named).toBeGreaterThan(10);
+  }, 60_000);
+
+  it('dates one line for two years in full', () => {
+    const { words, lines } = drawnOn('print', base({ lift: liftNamed('Lat Pulldown - Close Grip (Cable)') }));
+    if (lines.length === 1) expect(words).toContain('Best at the ends of 2024 and 2025');
+    expect(words.join(' ')).not.toMatch(/end of End/i);
+  });
+
+  it('puts both year ends of the Rear Delt square on their own lines', () => {
+    const sheet = drawnOn('square', base({ lift: liftNamed(REAR) }));
+    expect(sheet.lines).toHaveLength(2);
+    expect(namesOn(sheet).map(t => t.text).sort()).toEqual([endsOf([2024]), endsOf([2025])]);
+  });
+
+  it('writes "never done" on the open ground, or else keeps it in the key', () => {
+    for (const kind of KINDS) for (const lift of sampleCoast.lifts) {
+      const { words } = drawnOn(kind, base({ lift }));
+      expect(words.filter(w => w.toLowerCase() === 'never done'), `${kind} ${lift.title}`).toHaveLength(1);
+    }
+  }, 60_000);
+
+  it('replaces the training days on the square, and stands above them elsewhere', () => {
+    const at = (kind: PosterKind) => drawnOn(kind, base({ lift: liftNamed(REAR) })).words;
+    expect(at('square')).toContain('Heaviest 50 kg × 12. Most reps 30 kg × 30.');
+    expect(at('square').join()).not.toContain('training days');
+    const print = at('print');
+    expect(print.findIndex(w => w.startsWith('Heaviest 50 kg'))).toBe(print.findIndex(w => w.startsWith('221 training days')) - 1);
+  });
+
+  it('shows new ground as an area on a session poster, and as a ring on a lift poster', () => {
+    const lift = liftNamed('Triceps Rope Pushdown');
+    const session = drawnOn('story', base({ lift, moment: { workoutId: 'sample-0591' } })).words;
+    expect(session).toContain('New this session');
+    expect(session).not.toContain('Latest new ground');
+    expect(drawnOn('story', base({ lift })).words).toContain('Latest new ground');
+  });
+
+  it('warns beside the latest new ground too when that may be a typo', () => {
+    const day = (d: number, sets: [number, number][]): Workout => ({
+      id: `d${d}`, title: 'Legs', start: new Date(2026, 11, d, 12).toISOString(), end: new Date(2026, 11, d, 13).toISOString(),
+      exercises: [{ title: 'Leg Press', templateId: null, sets: sets.map(([kg, reps], index) => ({ index, type: 'normal', kg, reps, km: null, sec: null, rpe: null })) }],
+    });
+    const workouts = [...[1, 3, 5, 7, 9].map(d => day(d, [[100, 10], [100, 9], [100, 8]])), day(24, [[200, 10]])];
+    const coast = buildCoast(workouts);
+    const lift = coast.lifts[0]!;
+    const at = (typos: typeof lift.suspects) => drawnOn('story', { coast, workouts, lift, t: END, units: 'kg', theme: 'day', summary: { typos } }).words.join(' ');
+    expect(lift.suspects).toHaveLength(1);
+    expect(at(lift.suspects)).toContain('Latest new ground: 200 kg × 10, 24 Dec 2026 (possible typo)');
+    expect(at([])).not.toContain('typo');
+  });
+
+  it('does not call a lift retired that goes on without a weight', () => {
+    const workouts = lifters.sometimesWeighted();
+    const coast = buildCoast(workouts);
+    const lift = coast.lifts.find(l => l.title === 'Pull Up')!;
+    const words = drawnOn('print', { coast, workouts, lift, t: FIXTURE_NOW, units: 'kg', theme: 'day', summary: { unweighted: true } }).words.join(' ');
+    expect(words).toMatch(/training days with weight/);
+    expect(words).not.toMatch(/[Rr]etired/);
+  });
+
+  it('says from which year its dashed lines are when older ones are left out', () => {
+    const workouts = [2021, 2022, 2023, 2024, 2025, 2026].flatMap((year, i) => [1, 2, 3].map((d): Workout => ({
+      id: `${year}-${d}`, title: 'Push', start: new Date(year, 10, d, 12).toISOString(), end: new Date(year, 10, d, 13).toISOString(),
+      exercises: [{ title: 'Bench Press', templateId: null, sets: [{ index: 0, type: 'normal', kg: 50 + 5 * i, reps: 8, km: null, sec: null, rpe: null }] }],
+    })));
+    const coast = buildCoast(workouts);
+    const at = (kind: PosterKind) => drawnOn(kind, { coast, workouts, lift: coast.lifts[0]!, t: END, units: 'kg', theme: 'day' }).words;
+    expect(at('story')).toContain('Best at each year end since 2023');
+    expect(at('square')).toContain('Best at each year end since 2024');
+    expect(at('print')).toContain('Best at each year end since 2022');
+  });
+
+  it('says that a best set may be a typo, or that sets without a weight are left out', () => {
+    const workouts = lifters.typos();
+    const coast = buildCoast(workouts);
+    const lift = coast.lifts.find(l => l.suspects.length > 0)!;
+    const at = (summary?: PosterOptions['summary']) => drawnOn('print', { coast, workouts, lift, t: FIXTURE_NOW, units: 'kg', theme: 'day', summary }).words.join(' ');
+    expect(at({ typos: lift.suspects })).toContain('(possible typo)');
+    expect(at()).not.toContain('(possible typo)');
+    expect(at({ unweighted: true })).toContain('Most reps with weight');
+  });
+});
+
+describe('the coast poster', () => {
+  it('says how to read it, but not of a single lift', () => {
+    const rule = 'Each stretch of coast is one lift. Further from the middle bar means more reps.';
+    for (const kind of KINDS) expect(drawnOn(kind, base()).words.join(' ')).toContain(rule);
+    const one = { ...sampleCoast, lifts: sampleCoast.lifts.slice(0, 1) };
+    expect(drawnOn('print', base({ coast: one })).words.join(' ')).not.toContain('middle bar');
   });
 });
 

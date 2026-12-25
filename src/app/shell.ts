@@ -12,8 +12,8 @@ export interface Actions { setUnits(units: Units): void; toggleTheme(): void; re
 export interface Shell {
   nodes: HTMLElement[];
   main: HTMLElement;
-  /** `expecting`: sessions are on their way. `lift`: the one looked at last. `news`: changes that wait to be shown. */
-  update(now: { route: Route; book: Book | null; lift: Lift | null; expecting: boolean; updating: boolean; news: string | null }): void;
+  /** `expecting`: sessions are on their way. `lift`: the one looked at last. `news`: changes that wait to be shown. `closed`: known, not just supposed, that no account can connect. */
+  update(now: { route: Route; book: Book | null; lift: Lift | null; expecting: boolean; updating: boolean; news: string | null; closed: boolean }): void;
   show(view: View): void;
   announce(text: string): void;
 }
@@ -65,7 +65,7 @@ export function createShell(prefs: Prefs, actions: Actions): Shell {
   return {
     nodes: [skip, toStrip, header, main, strip, footer, live],
     main,
-    update({ route, book, lift: last, expecting, updating, news }) {
+    update({ route, book, lift: last, expecting, updating, news, closed }) {
       units.forEach((el, i) => el.setAttribute('aria-pressed', String(prefs.units === (i === 0 ? 'kg' : 'lb'))));
       theme.setAttribute('aria-label', prefs.theme === 'dark' ? 'Switch to the light chart' : 'Switch to the night chart');
       theme.title = prefs.theme === 'dark' ? 'Light chart' : 'Night chart';
@@ -83,7 +83,7 @@ export function createShell(prefs: Prefs, actions: Actions): Shell {
       swap(small, link('how', 'How it works'), link('data', 'Your data'), h('a', { href: '/privacy', 'aria-current': route.page === 'privacy' && 'page' }, 'Privacy'));
 
       const say = sample
-        ? [h('span', {}, h('strong', {}, 'Sample. '), "One real lifter's log", book && ` to ${date(book.coast.lastT)}`, h('span', { class: 'banner-more' }, ', shown with permission'), '.'), h('a', { href: '/' }, 'Use your own')]
+        ? [h('span', {}, h('strong', {}, 'Sample. '), "One real lifter's log", book && ` to ${date(book.coast.lastT)}`, h('span', { class: 'banner-more' }, ', shown with permission'), '.'), h('a', { href: '/' }, closed ? 'Start page' : 'Use your own')]
         : book?.offline
           ? [h('span', {}, h('strong', {}, 'Saved copy. '), book.syncedAt === null ? 'Hevy could not be asked for changes' : `Last updated from Hevy on ${date(book.syncedAt)}`, ', so newer sessions may be missing.'), button('Try again', actions.retry, { class: 'link' })]
           : null;

@@ -12,10 +12,10 @@ import type { CreateMap, Lift, MapOptions } from '../types';
 import { buildChart, compactKey, frameAt, frameKey, type Chart, type Frame } from './frame';
 import { attachGestures } from './gestures';
 import { cellOfCorner, centreOf, cornerOfCell, hitTest, HOME, makeLayout, reveal, showsFigures, zoomAt, type Cell, type Layout, type Viewport } from './geometry';
-import { paint, type Crosshair } from './paint';
+import { paint, type Crosshair, type WordSpots } from './paint';
 import { figures, lettering, readTheme, type Theme } from './theme';
 
-export { describeCell, describeMap, legend } from './describe';
+export { describeCell, describeMap, legend, shownOn } from './describe';
 
 const MAX_RATIO = 4;
 /** Near the border still counts, so the outer cells are as easy to hit as the rest. */
@@ -39,6 +39,8 @@ export const createMap: CreateMap = (canvas, engine) => {
   let queued = 0;
   let replaying: Replay | null = null;
   let destroyed = false;
+  /** Where the names of the grounds stand, so that they do not hop from one frame to the next. */
+  const words: WordSpots = new Map();
 
   function measure(entry?: ResizeObserverEntry): void {
     const w = canvas.clientWidth;
@@ -55,7 +57,10 @@ export const createMap: CreateMap = (canvas, engine) => {
       dirty = true;
     }
     const ratio = w > 0 ? pw / w : 1;
-    if (w !== size.w || h !== size.h || ratio !== size.ratio) dirty = true;
+    if (w !== size.w || h !== size.h || ratio !== size.ratio) {
+      dirty = true;
+      words.clear();
+    }
     size = { w, h, ratio };
   }
 
@@ -77,7 +82,7 @@ export const createMap: CreateMap = (canvas, engine) => {
     if (size.w < 1 || size.h < 1) return frame;
     theme ??= readTheme(canvas);
     relayout();
-    paint(ctx, { chart, frame, layout: layout!, options: { ...options, t: at }, engine, theme, crosshair, ratio: size.ratio, insideOnly: options.compact && !dirty && border === bordered });
+    paint(ctx, { chart, frame, layout: layout!, options: { ...options, t: at }, engine, theme, crosshair, words, ratio: size.ratio, insideOnly: options.compact && !dirty && border === bordered });
     const counts = options.compact || !options.showMarks || frame.seen === 0 ? undefined : showsFigures(layout!) ? 'numbers' : 'dots';
     if (counts !== canvas.dataset.counts) {
       if (counts) canvas.dataset.counts = counts;
@@ -180,7 +185,11 @@ export const createMap: CreateMap = (canvas, engine) => {
   // Canvas text does not wait for web fonts, so ask for them and paint again.
   const faces = readTheme(canvas);
   void Promise.all([figures(faces, 14), figures(faces, 14, 700), lettering(faces, 14)].map(font => document.fonts.load(font)))
-    .then(redraw, () => undefined);
+    .then(() => {
+      // The names were measured in another face.
+      words.clear();
+      redraw();
+    }, () => undefined);
 
   return {
     update(lift: Lift, next: MapOptions) {
@@ -188,7 +197,10 @@ export const createMap: CreateMap = (canvas, engine) => {
       // The app may call update from onTick with the time just painted. That is not an interruption.
       if (replaying && (newLift || next.t !== replaying.t)) replaying.stop();
       if (newLift) {
-        if (lift.key !== chart?.lift.key) view = HOME;
+        if (lift.key !== chart?.lift.key) {
+          view = HOME;
+          words.clear();
+        }
         crosshair = null;
         chart = buildChart(lift, engine);
       }

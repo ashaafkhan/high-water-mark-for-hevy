@@ -3,7 +3,7 @@
 import { edgeAt } from '../engine';
 import type { Coast, Workout } from '../types';
 import { Sheet, stairs, type Box, type Step } from './draw';
-import { coastFacts, dateText, dayOf, heightsOf, plural, tidelineDates, weightText, windowText, type CoastFacts, type LiftFacts } from './facts';
+import { coastFacts, dateText, dayOf, heightsOf, plural, tidelineDates, weightText, LATELY, type CoastFacts, type LiftFacts } from './facts';
 import type { Faces } from './fonts';
 import { PALETTES, SPECS, frame, hasRose, key, rhumbs, rose, recordHasLand, roseEnd, roseNotes, tideRecord, water, waterKey, type KeyEntry, type Kind, type Palette, type Request } from './furniture';
 
@@ -88,10 +88,11 @@ function titleWords(facts: CoastFacts, t: number): { kicker: string; title: stri
   if (!shown.length) return { kicker: dateText(t), title: 'Nothing charted yet', notes: ['The chart starts with the first set that has a weight and a rep count.'] };
   const span = dayOf(firstT) === dayOf(lastT) ? dateText(firstT) : `${dateText(firstT)} to ${dateText(lastT)}`;
   const some = selectionWords(facts);
+  const rule = shown.length > 1 ? 'Each stretch of coast is one lift. Further from the middle bar means more reps.' : '';
   if (!wetAnywhere && pause && !pause.ongoing) {
     return {
       kicker: `Day ${pause.day} of a`, title: `${pause.days}-day\u00a0break`,
-      notes: [`No workout between ${dateText(pause.from)} and ${dateText(pause.to)}. ${stays}`, `${plural(workouts, 'workout')} before it, from ${dateText(firstT)}.`, some].filter(Boolean),
+      notes: [`No workout between ${dateText(pause.from)} and ${dateText(pause.to)}. ${stays}`, `${plural(workouts, 'workout')} before it, from ${dateText(firstT)}.`, some, rule].filter(Boolean),
     };
   }
   // A retired lift was put down while training went on, so it is not one that is waiting.
@@ -101,7 +102,7 @@ function titleWords(facts: CoastFacts, t: number): { kicker: string; title: stri
     : `${wet} of the ${inUse}${inUse === shown.length ? '' : ' in use'} ${wet === 1 ? 'was' : 'were'} trained lately.`;
   return {
     kicker: 'A chart of', title: plural(shown.length, 'lift'),
-    notes: [`and every weight and rep count matched or beaten in ${plural(workouts, 'workout')}, ${span}.`, [some, lately].filter(Boolean).join(' '), wetAnywhere ? '' : `Last workout ${dateText(lastT)}. ${stays}`].filter(Boolean),
+    notes: [rule, `${rule ? 'Every' : 'and every'} weight and rep count matched or beaten in ${plural(workouts, 'workout')}, ${span}.`, [some, lately].filter(Boolean).join(' '), wetAnywhere ? '' : `Last workout ${dateText(lastT)}. ${stays}`].filter(Boolean),
   };
 }
 
@@ -259,8 +260,8 @@ function foot(sheet: Sheet, colours: Palette, facts: CoastFacts, workouts: Worko
   const size = design.key;
   const record = design.strip > 0;
   const entries: KeyEntry[] = [
-    ...waterKey(colours, days && `Matched ${windowText(days, request.t)}${days.includes(' ') ? ', by lift' : ''}`, record),
-    ...(recordHasLand(shown.map(f => f.lift), facts.firstT, request.t) ? [{ fill: colours.shore, text: 'Reached before, not lately' }] : []),
+    ...waterKey(colours, days && `${LATELY.blue(days, request.t)}${days.includes(' ') ? ', by lift' : ''}`, record),
+    ...(recordHasLand(shown.map(f => f.lift), facts.firstT, request.t) ? [{ fill: colours.shore, text: LATELY.green }] : []),
     ...(shown.some(f => f.state === 'retired') ? [{ fill: colours.muted, text: 'Retired lift' }] : []),
     { fill: colours.land, text: 'Never done' },
     ...(facts.newGround.size ? [{ fill: colours.accent, text: 'New ground' }] : []),
@@ -285,6 +286,6 @@ export function blueDays(shown: Pick<LiftFacts, 'tide' | 'window'>[]): string {
 
 function describe(facts: CoastFacts, t: number): string {
   if (!facts.shown.length) return `No set with a weight and a rep count by ${dateText(t)}.`;
-  const lifts = facts.shown.map(f => `${f.lift.title}: ${f.state === 'retired' ? 'retired' : f.tide[0]! > 0 ? 'trained lately' : 'not trained lately'}, last done ${dateText(f.lastT)}`).join('; ');
+  const lifts = facts.shown.map(f => `${f.lift.title}: ${f.state === 'retired' ? 'retired' : f.tide[0]! > 0 ? 'trained lately' : `not trained lately${f.mixed ? ' with weight' : ''}`}, last done ${dateText(f.lastDone)}`).join('; ');
   return `Chart of ${plural(facts.shown.length, 'lift')} on ${dateText(t)}, from ${plural(facts.workouts, 'workout')}. ${facts.wet} trained lately. ${lifts}.`;
 }

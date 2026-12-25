@@ -1,1 +1,1 @@
-export { effort, engine } from '../../engine';
+export { effort, engine, keyOf } from '../../engine';

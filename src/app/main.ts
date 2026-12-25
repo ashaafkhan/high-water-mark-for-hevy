@@ -2,7 +2,7 @@ import './fault';
 import '@fontsource/barlow-semi-condensed/latin-400.css';
 import '@fontsource/barlow-semi-condensed/latin-600.css';
 import { BRAND } from '../brand';
-import type { Lift, Session, Workout } from '../types';
+import type { Lift, Workout } from '../types';
 import { data, DataError, onDisconnect, type SavedHistory } from './adapters/data';
 import { preparePoster } from './adapters/poster';
 import { Book } from './book';
@@ -10,6 +10,7 @@ import type { Context, Notice, View } from './context';
 import { handleStep, isDialogOpen, leaveDialog } from './dialogs';
 import { dayOf, loggedUnits, plural } from './format';
 import { clearHidden, expireHidden, isOwnRecord, isSampleRecord, lastAccount, rememberLeaving, wantsToLeave } from './hidden';
+import { pageAt } from './pages';
 import { Prefs } from './prefs';
 import { hrefOf, parseRoute, type Route } from './router';
 import { createShell } from './shell';
@@ -33,7 +34,7 @@ const STALE_MS = 3_600_000;
 
 const prefs = new Prefs();
 let route: Route = parseRoute(new URL(location.href));
-let session: Session | null = null;
+let session: Awaited<ReturnType<typeof data.session>> | null = null;
 let notice: Notice | null = null;
 let own: Own = { status: 'waiting' };
 let sample: Book | null = null;
@@ -80,7 +81,7 @@ const expecting = () => route.sample ? !sampleFailed
   : own.status === 'loading' || (own.status === 'waiting' && (lastAccount() !== null || ['session', 'lifts', 'lift'].includes(route.page)));
 const chrome = () => ({
   route, book: context.book, lift: lastLift[route.sample ? 'sample' : 'own'] ?? null, expecting: expecting(),
-  updating: updating && !route.sample && own.status === 'ready', news: route.sample ? null : waiting?.text ?? null,
+  updating: updating && !route.sample && own.status === 'ready', news: route.sample ? null : waiting?.text ?? null, closed: session?.mode === 'signed-out' && !session.connectOpen && !session.unanswered,
 });
 
 const context: Context = {
@@ -190,7 +191,7 @@ function show(how: 'fresh' | 'move', scroll?: number) {
   view?.destroy?.();
   view = pickView();
   if (view.lift) lastLift[route.sample ? 'sample' : 'own'] = view.lift;
-  document.title = `${view.title} | ${BRAND.fullName}`;
+  document.title = tabTitle(view);
   shell.update(chrome());
   shell.show(view);
   view.shown?.();
@@ -202,6 +203,12 @@ function show(how: 'fresh' | 'move', scroll?: number) {
     shell.main.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   }
   if (how === 'move') shell.announce(view.title);
+}
+
+/** The pages with a file of their own keep the title of that file, also while the sample loads. */
+function tabTitle({ title, standIn }: View): string {
+  const page = standIn ? undefined : pageAt(hrefOf({ ...route, on: undefined }));
+  return page?.title ?? `${title} | ${BRAND.fullName}`;
 }
 
 /** How to find the focused control again after the page was built anew. */
@@ -293,7 +300,8 @@ function signedOut(why: Notice | null, connectOpen: boolean) {
     sample = null;
   }
   own = { status: 'signed-out' };
-  session = { mode: 'signed-out', connectOpen };
+  // The same answer keeps its note that nobody could be asked.
+  if (session?.mode !== 'signed-out' || session.connectOpen !== connectOpen) session = { mode: 'signed-out', connectOpen };
   notice = why ?? notice;
   if ((why === 'disconnected' || why === 'unfinished') && !route.sample) go({ page: 'landing', sample: false }, { replace: true });
   else if (why !== null && route.sample) show('fresh');
@@ -452,7 +460,7 @@ function takeNotice() {
   const url = new URL(location.href);
   const result = url.searchParams.get('connect');
   if (result === null) return;
-  if (result === 'denied' || result === 'failed' || result === 'closed') notice = result;
+  if (result === 'denied' || result === 'failed' || result === 'busy' || result === 'closed') notice = result;
   url.searchParams.delete('connect');
   history.replaceState(history.state, '', url.pathname + url.search + url.hash);
 }

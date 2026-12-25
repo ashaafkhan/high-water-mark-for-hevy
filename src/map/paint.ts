@@ -1,8 +1,8 @@
-// Draws one frame. Holds no state: the same scene always gives the same picture.
+// Draws one frame. Holds no state: the same scene always gives the same picture. What has to last lives in the scene.
 import type { Corner, Engine, MapOptions } from '../types';
 import { dateText, setText, weightNumber } from './format';
-import { tidelines, type Chart, type Frame } from './frame';
-import { cellOfCorner, centreOf, colOf, cornerOfCell, cornerRadius, insetStair, rowOf, showsFigures, stairPoints, xOf, yOf, type Box, type Cell, type Layout } from './geometry';
+import { endsOf, tidelines, type Chart, type Frame, type Tideline } from './frame';
+import { cellOfCorner, centreOf, colOf, cornerOfCell, cornerRadius, insetStair, rowOf, showsFigures, stairPoints, xOf, yOf, type Box, type Cell, type Layout, type Point } from './geometry';
 import { figures, lettering, type Theme } from './theme';
 
 export interface Crosshair { cell: Cell; /** A finger hides the axes, so touch adds a tag above it. */ touch: boolean }
@@ -12,7 +12,11 @@ export interface Scene {
   ratio: number;
   /** The border and labels of a small map are already on the canvas and still true, so only its inside is painted. */
   insideOnly?: boolean;
+  /** Where the names of the grounds stood last time. Each stays there while it still fits, so that none hops in a replay. */
+  words?: WordSpots;
 }
+type GroundName = 'never done' | 'lately' | 'before' | 'retired';
+export type WordSpots = Map<GroundName, Spot>;
 type Ctx = CanvasRenderingContext2D;
 
 /** Adds a staircase with rounded corners to a new path. Closed paths run back along the baseline. `inset` pulls it back from the shore. */
@@ -189,36 +193,43 @@ function paintNewGround(ctx: Ctx, { frame, layout, theme }: Scene): void {
   ctx.restore();
 }
 
-type Label = { text: string; x: number; y: number; upright: boolean; under: Cell };
+type Label = { text: string; x: number; y: number; upright: boolean; under: Cell; box: Box };
+/** A stretch where a line goes straight down. */
+interface Drop { x: number; top: number; bottom: number }
+/** Upright labels closer than this would read as one. */
+const LABEL_GAP = 14;
 
-/**
- * Finds room for a tideline's date on the line itself: up a drop first, then along a level stretch.
- * Never on the high-water mark, over another label or on anything to avoid, and level labels never touch a count.
- */
-function placeLabel(ctx: Ctx, scene: Scene, h: readonly number[], text: string, taken: { x: number; from: number }[], avoid: readonly Box[]): Label | null {
-  const { frame, layout } = scene;
+function dropsOf(layout: Layout, h: readonly number[]): Drop[] {
+  const points = stairPoints(layout, h);
+  return points.flatMap(([x, bottom], p) => (p > 0 && points[p - 1]![0] === x ? [{ x, top: points[p - 1]![1], bottom }] : []));
+}
+
+/** Room for a date up a drop, from the lightest reps, never on the high-water mark or on a stretch that has its label. */
+function placeUpright(ctx: Ctx, { frame, layout }: Scene, drops: readonly Drop[], text: string, placed: readonly Label[], avoid: readonly Box[]): Label | null {
   const { plot, cw, ch } = layout;
   const length = ctx.measureText(text).width + 10;
-  const points = stairPoints(layout, h);
-  const bottomOfPlot = plot.y + plot.h;
   const mark = frame.edgeHeights;
-
-  for (let p = points.length - 1; p > 0; p--) {
-    const [x, bottom] = points[p]!;
-    const [x0, top] = points[p - 1]!;
-    if (x !== x0 || x < plot.x + 8 || x > plot.x + plot.w - 8) continue;
+  for (const { x, top, bottom } of [...drops].reverse()) {
+    if (x < plot.x + 8 || x > plot.x + plot.w - 8 || placed.some(o => o.upright && Math.abs(o.x - x) < LABEL_GAP)) continue;
     const right = Math.round((x - xOf(layout, 0)) / cw);
     const markTop = yOf(layout, mark[right - 1]!);
     const markBottom = yOf(layout, mark[right] ?? 0);
     const shared = markTop < bottom && markBottom > top && markBottom > markTop;
-    const low = Math.min(shared ? markTop - 6 : bottom, bottomOfPlot);
-    const start = taken.filter(o => Math.abs(o.x - x) < 14).reduce((y, o) => Math.min(y, o.from), low);
-    if (start - length < Math.max(top, plot.y) || touches(avoid, { x: x - 7, y: start - length, w: 14, h: length })) continue;
-    taken.push({ x, from: start - length });
-    return { text, x, y: start - 6, upright: true, under: { col: right - 1, row: Math.floor((yOf(layout, 0) - start + length / 2) / ch) } };
+    const low = Math.min(shared ? markTop - 6 : bottom, plot.y + plot.h);
+    const box = { x: x - 7, y: low - length, w: 14, h: length };
+    if (box.y < Math.max(top, plot.y) || touches([...avoid, ...placed.map(o => o.box)], box)) continue;
+    return { text, x, y: low - 6, upright: true, box, under: { col: right - 1, row: Math.floor((yOf(layout, 0) - low + length / 2) / ch) } };
   }
+  return null;
+}
 
-  // Level stretches: centred on each column or on the line between two, wherever no count is touched.
+/** Room for a date along a level stretch, centred on a column or on the line between two, wherever no count is touched. */
+function placeLevel(ctx: Ctx, scene: Scene, h: readonly number[], text: string, placed: readonly Label[], avoid: readonly Box[]): Label | null {
+  const { frame, layout } = scene;
+  const { plot, cw } = layout;
+  const length = ctx.measureText(text).width + 10;
+  const bottomOfPlot = plot.y + plot.h;
+  const mark = frame.edgeHeights;
   for (let half = h.length * 2 - 1; half >= 1; half--) {
     const x = xOf(layout, half / 2);
     const from = Math.floor((x - length / 2 - xOf(layout, 0)) / cw);
@@ -229,10 +240,46 @@ function placeLabel(ctx: Ctx, scene: Scene, h: readonly number[], text: string, 
     if (x - length / 2 < plot.x || x + length / 2 > plot.x + plot.w || y < plot.y + 6 || y > bottomOfPlot - 6) continue;
     let free = true;
     for (let col = from; col <= to; col++) if (h[col] !== level || mark[col]! <= level) free = false;
-    if (!free || countsNear(scene, x - length / 2, y - 6, length, 12) > 0 || touches(avoid, { x: x - length / 2, y: y - 7, w: length, h: 14 })) continue;
-    return { text, x: x - length / 2 + 5, y, upright: false, under: { col: from, row: level } };
+    const box = { x: x - length / 2, y: y - 7, w: length, h: 14 };
+    if (!free || countsNear(scene, x - length / 2, y - 6, length, 12) > 0 || touches([...avoid, ...placed.map(o => o.box)], box)) continue;
+    return { text, x: x - length / 2 + 5, y, upright: false, box, under: { col: from, row: level } };
   }
   return null;
+}
+
+/** The parts of the drops that every one of these lines runs down together. */
+function sharedDrops(layout: Layout, lines: readonly Tideline[]): Drop[] {
+  return lines.map(line => dropsOf(layout, line.heights)).reduce((all, drops) => all.flatMap(a => drops
+    .filter(b => Math.abs(a.x - b.x) < 0.5)
+    .map(b => ({ x: a.x, top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) }))
+    .filter(shared => shared.bottom > shared.top)));
+}
+
+/**
+ * Writes each date on its own line: up a drop first, then along a level stretch, in full or as the year alone.
+ * A line that has only a drop shared with a line already named gets one label with it, because two dates end to end read as a range.
+ */
+function placeLabels(ctx: Ctx, scene: Scene, lines: readonly Tideline[], avoid: readonly Box[]): Label[] {
+  const groups: { lines: Tideline[]; label: Label }[] = [];
+  const ways = (years: number[]) => [endsOf(years), endsOf(years).replace(/^Ends? of /, '')];
+  const first = <T>(texts: string[], place: (text: string) => T | null) => texts.reduce<T | null>((found, text) => found ?? place(text), null);
+  for (const line of lines) {
+    const placed = groups.map(g => g.label);
+    const own = first(ways(line.years), text => placeUpright(ctx, scene, dropsOf(scene.layout, line.heights), text, placed, avoid) ?? placeLevel(ctx, scene, line.heights, text, placed, avoid));
+    if (own) {
+      groups.push({ lines: [line], label: own });
+      continue;
+    }
+    for (const group of groups) {
+      const together = [...group.lines, line];
+      const others = placed.filter(label => label !== group.label);
+      const label = first(ways(together.flatMap(l => l.years)), text => placeUpright(ctx, scene, sharedDrops(scene.layout, together), text, others, avoid));
+      if (!label) continue;
+      Object.assign(group, { lines: together, label });
+      break;
+    }
+  }
+  return groups.map(g => g.label);
 }
 
 const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -259,7 +306,8 @@ function countsNear({ chart, frame, layout }: Scene, x: number, y: number, w: nu
   }
   return seen.size;
 }
-function paintTidelines(ctx: Ctx, scene: Scene, counts: readonly Sounding[], avoid: readonly Box[]): void {
+/** Gives the room its lines and labels take, for the names of the grounds to keep clear of. */
+function paintTidelines(ctx: Ctx, scene: Scene, counts: readonly Sounding[], avoid: readonly Box[]): Box[] {
   const { chart, frame, layout, theme } = scene;
   const lines = tidelines(chart, frame);
   const dashes = [[1.5, 3], [4, 3], [9, 3.5]].slice(-lines.length);
@@ -279,18 +327,23 @@ function paintTidelines(ctx: Ctx, scene: Scene, counts: readonly Sounding[], avo
   ctx.font = figures(theme, layout.big ? 13 : 11.5, 700);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const taken: { x: number; from: number }[] = [];
-  for (const { heights, label } of lines) {
-    const short = label.replace('End of ', '');
-    const place = placeLabel(ctx, scene, heights, label, taken, avoid) ?? placeLabel(ctx, scene, heights, short, taken, avoid);
-    if (!place) continue;
+  const labels = placeLabels(ctx, scene, lines, avoid);
+  for (const { text, x, y, upright, under } of labels) {
     ctx.save();
-    ctx.translate(place.x, place.y);
-    if (place.upright) ctx.rotate(-Math.PI / 2);
-    rimmed(ctx, place.text, 0, 0.5, ink, colourAt(scene, place.under), 5);
+    ctx.translate(x, y);
+    if (upright) ctx.rotate(-Math.PI / 2);
+    rimmed(ctx, text, 0, 0.5, ink, colourAt(scene, under), 5);
     ctx.restore();
   }
+  return [...labels.map(label => label.box), ...lines.flatMap(line => boxesOfStair(stairPoints(layout, line.heights)))];
 }
+
+/** One thin box for each straight part of a staircase. */
+const boxesOfStair = (points: readonly Point[]): Box[] => points.slice(1).map(([x, y], i) => {
+  const [px, py] = points[i]!;
+  return { x: Math.min(x, px) - 2, y: Math.min(y, py) - 2, w: Math.abs(x - px) + 4, h: Math.abs(y - py) + 4 };
+});
+
 function paintHighWater(ctx: Ctx, scene: Scene): void {
   const { frame, layout, theme } = scene;
   if (!traceStair(ctx, layout, frame.edgeHeights, false)) return;
@@ -396,15 +449,84 @@ function paintDates(ctx: Ctx, { frame, theme }: Scene, dates: ReturnType<typeof 
   }
 }
 
-/** Names the land in the largest clear corner, if there is one. */
-function paintLandName(ctx: Ctx, scene: Scene, avoid: readonly Box[]): void {
-  const { frame, layout, theme } = scene;
+/** A ground with a name: in each column its rows from `low` up to `high`. */
+interface Ground { name: GroundName; low: number[]; high: number[] }
+/** How far a name stays from every change of colour. */
+const SHORE_GAP = 6;
+
+/** The grounds inside the mark. New ground is recent too, but it has its own colour. */
+function innerGrounds({ frame: { before, edgeHeights, tideHeights, retired } }: Scene): Ground[] {
+  const none = edgeHeights.map(() => 0);
+  if (retired) return [{ name: 'retired', low: none, high: edgeHeights }];
+  const wet = tideHeights.map((h, col) => Math.min(h, before?.[col] ?? h));
+  return [{ name: 'lately', low: none, high: wet }, { name: 'before', low: tideHeights, high: edgeHeights }];
+}
+
+/** The clear stretches of a ground at the height of `y`, for a name `tall` px high. */
+function stretches(layout: Layout, { low, high }: Ground, y: number, tall: number, avoid: readonly Box[]): { from: number; to: number }[] {
+  const [top, bottom] = [y - tall / 2, y + tall / 2];
+  const inside = (col: number) => yOf(layout, high[col]!) + SHORE_GAP <= top && yOf(layout, low[col]!) - SHORE_GAP >= bottom;
+  const free: { from: number; to: number }[] = [];
+  for (let col = 0; col < high.length; col++) {
+    if (!inside(col)) continue;
+    const start = col;
+    while (col + 1 < high.length && inside(col + 1)) col++;
+    let from = xOf(layout, start) + SHORE_GAP;
+    const to = xOf(layout, col + 1) - SHORE_GAP;
+    for (const box of avoid.filter(b => b.y < bottom && b.y + b.h > top && b.x < to && b.x + b.w > from).sort((a, b) => a.x - b.x)) {
+      if (box.x > from) free.push({ from, to: box.x });
+      from = Math.max(from, box.x + box.w);
+    }
+    if (to > from) free.push({ from, to });
+  }
+  return free;
+}
+
+/** The lowest row with room for the name, in the middle of its widest clear stretch. A name that still fits stays where it was. */
+function placeName(scene: Scene, ground: Ground, width: number, size: number, avoid: readonly Box[]): Spot | null {
+  const { layout, words } = scene;
+  const tall = size * 1.1;
+  const kept = words?.get(ground.name);
+  if (kept && stretches(layout, ground, kept.y, tall, avoid).some(({ from, to }) => from <= kept.x - width / 2 && to >= kept.x + width / 2)) return kept;
+  const { plot, ch } = layout;
+  for (let y = plot.y + plot.h - SHORE_GAP - tall / 2; y > plot.y + tall / 2; y -= Math.min(ch / 2, size / 3)) {
+    const [widest] = stretches(layout, ground, y, tall, avoid).sort((a, b) => (b.to - b.from) - (a.to - a.from));
+    if (widest && widest.to - widest.from >= width) return { x: (widest.from + widest.to) / 2, y };
+  }
+  return null;
+}
+
+/** Writes on the map what its colours mean, each word on its own ground. A word without room is left out. */
+function paintGroundNames(ctx: Ctx, scene: Scene, land: readonly Box[], inner: readonly Box[]): void {
+  const { frame, layout, theme, words } = scene;
   if (layout.view.zoom > 1 || !frame.edgeHeights[0]) return;
-  const { plot } = layout;
   const size = layout.big ? 19 : 15;
   ctx.font = lettering(theme, size);
-  const text = 'never done';
-  const width = ctx.measureText(text).width + size * 1.6;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = frame.retired ? theme['retired-ink'] : theme.ink;
+  ctx.globalAlpha = 0.78;
+  const write = (name: GroundName, spot: Spot | null) => {
+    if (!spot) return void words?.delete(name);
+    words?.set(name, spot);
+    ctx.fillText(name, spot.x, spot.y);
+  };
+  write('never done', placeLandName(ctx, scene, size, land));
+  for (const ground of innerGrounds(scene)) write(ground.name, placeName(scene, ground, ctx.measureText(ground.name).width + size * 0.6, size, inner));
+  ctx.globalAlpha = 1;
+}
+
+/** Room for the name of the land in its largest clear corner, if there is one. */
+function placeLandName(ctx: Ctx, { frame, layout, words }: Scene, size: number, avoid: readonly Box[]): Spot | null {
+  const { plot } = layout;
+  const width = ctx.measureText('never done').width + size * 1.6;
+  const tall = size * 1.4;
+  const taken = (x: number, y: number) => avoid.some(box => overlap(box, { x: x - width / 2, y: y - tall / 2, w: width, h: tall }));
+  const kept = words?.get('never done');
+  if (kept) {
+    const lowest = Math.min(...frame.edgeHeights.map((h, col) => (xOf(layout, col + 1) > kept.x - width / 2 ? yOf(layout, h) : Infinity)), yOf(layout, 0));
+    if (kept.y + tall / 2 <= lowest && !taken(kept.x, kept.y)) return kept;
+  }
   let best = { x: 0, w: 0, h: 0, fit: 0 };
   for (let col = 1; col <= frame.edgeHeights.length; col++) {
     const x = xOf(layout, col);
@@ -413,22 +535,16 @@ function paintLandName(ctx: Ctx, scene: Scene, avoid: readonly Box[]): void {
     const fit = Math.min(w / width, h / (size * 2.4), 2);
     if (fit > best.fit) best = { x, w, h, fit };
   }
-  if (best.fit < 1) return;
+  if (best.fit < 1) return null;
   const x = best.x + best.w / 2;
-  const free = (at: number) => at - size * 0.7 >= plot.y && at + size * 0.7 <= plot.y + best.h
-    && !avoid.some(box => overlap(box, { x: x - width / 2, y: at - size * 0.7, w: width, h: size * 1.4 }));
+  const free = (at: number) => at - tall / 2 >= plot.y && at + tall / 2 <= plot.y + best.h && !taken(x, at);
   const wanted = plot.y + Math.min(best.h / 2, size * 2.2);
   let y = wanted;
   for (let step = 1; !free(y); step++) {
-    if (step > 24) return;
+    if (step > 24) return null;
     y = wanted + Math.ceil(step / 2) * size * 0.5 * (step % 2 ? 1 : -1);
   }
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = frame.retired ? theme['retired-ink'] : theme.ink;
-  ctx.globalAlpha = 0.78;
-  ctx.fillText(text, x, y);
-  ctx.globalAlpha = 1;
+  return { x, y };
 }
 
 /** The thin frame around a small map. */
@@ -802,13 +918,15 @@ export function paint(ctx: Ctx, scene: Scene): void {
   ctx.save();
   clipToPlot(ctx, layout);
   paintGround(ctx, scene, counts);
-  if (options.showTidelines) paintTidelines(ctx, scene, counts, taken);
+  const lineBoxes = options.showTidelines ? paintTidelines(ctx, scene, counts, taken) : [];
   ctx.restore();
   ctx.save();
   clipToPlot(ctx, layout, 1);
   paintHighWater(ctx, scene);
   paintCounts(ctx, scene, counts);
-  paintLandName(ctx, scene, [...taken, ...dates]);
+  // The ring of the latest day goes a little past its dot, and the line under a figure past the figure.
+  const countBoxes = counts.map(({ x, y, w, h, latest }) => { const room = latest ? 4 : 2; return { x: x - w - room, y: y - h - room, w: (w + room) * 2, h: (h + room) * 2 }; });
+  paintGroundNames(ctx, scene, [...taken, ...dates], [...taken, ...dates, ...lineBoxes, ...countBoxes]);
   ctx.restore();
   paintDates(ctx, scene, dates);
   paintBorder(ctx, scene);

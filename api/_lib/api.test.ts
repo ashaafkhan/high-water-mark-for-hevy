@@ -121,6 +121,19 @@ describe('connecting', () => {
     expect(visitor.session).toBeNull();
   });
 
+  it.each([
+    ['the client secret is wrong', { error: 'invalid_client' }, 401, 'busy'],
+    ['Hevy is down', {}, 503, 'busy'],
+    ['Hevy is limiting requests', {}, 429, 'busy'],
+    ['Hevy refuses the code', { error: 'invalid_grant' }, 400, 'failed'],
+  ])('says what happened when %s', async (_, body, status, result) => {
+    const url = await visitor.consent();
+    vi.stubGlobal('fetch', async () => Response.json(body, { status }));
+    const response = await visitor.call(callback, url);
+    expect(response.headers.get('location')).toBe(`${APP}/?connect=${result}`);
+    expect(visitor.session).toBeNull();
+  });
+
   it.each(['error=access_denied', 'code=evil&state=evil'])('finishes a login after a forged callback with %s', async (query) => {
     const url = await visitor.consent();
     await visitor.call(callback, `/api/callback?${query}`);

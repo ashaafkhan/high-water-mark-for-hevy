@@ -1,5 +1,5 @@
 // Saves a labelled picture of every view and state, in both themes, at phone and laptop size. Run: npm run shots
-// SHOTS_DIR sets the folder, SHOTS_ONLY keeps the views whose name matches a pattern.
+// SHOTS_DIR sets the folder, SHOTS_ONLY keeps the views whose name matches a pattern, SHOTS_SIZES the sizes to take.
 import type { Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,12 @@ import { connect, h1, expect, settled, test, type Site } from './site';
 
 const OUT = process.env.SHOTS_DIR ?? join(tmpdir(), 'hwm-shots');
 const ONLY = new RegExp(process.env.SHOTS_ONLY ?? '.');
-const SIZES = { phone: { width: 390, height: 844 }, laptop: { width: 1280, height: 800 } };
+const EVERY_SIZE = {
+  phone: { width: 390, height: 844 }, small: { width: 360, height: 640 }, tablet: { width: 768, height: 1024 },
+  laptop: { width: 1280, height: 800 }, desk: { width: 1440, height: 900 },
+};
+const wanted = (process.env.SHOTS_SIZES ?? 'phone,laptop').split(',');
+const SIZES = Object.fromEntries(Object.entries(EVERY_SIZE).filter(([size]) => wanted.includes(size)));
 const LAT = '/sample/lifts/lat-pulldown-cable';
 
 interface Shot {
@@ -36,9 +41,10 @@ const SHOTS: Shot[] = [
   { name: 'landing', path: '/' },
   { name: 'landing-full', path: '/', full: true },
   { name: 'landing-denied', path: '/?connect=denied' },
-  { name: 'landing-not-open', path: '/', async act(page, site) { site.open('not-open'); await page.reload(); await expect(page.locator('.landing')).toContainText('not available'); } },
+  { name: 'landing-not-open', path: '/', async act(page, site) { site.open('not-open'); await page.reload(); await expect(page.locator('.landing')).toContainText('not open yet'); } },
+  { name: 'landing-picked', path: '/', async act(page) { await expect(page.getByRole('button', { name: 'Connect Hevy' })).toBeEnabled(); await expect(page.locator('canvas.map')).toBeVisible(); const box = (await page.locator('canvas.map').boundingBox())!; await page.mouse.click(box.x + box.width * .55, box.y + box.height * .5); await expect(page.locator('.summary.answered')).toBeVisible(); } },
   { name: 'sample-session', path: '/sample/session' },
-  { name: 'sample-session-full', path: '/sample/session', full: true, async act(page) { await page.locator('.log-row summary').first().click(); await page.locator('.key-fold summary').click(); } },
+  { name: 'sample-session-full', path: '/sample/session', full: true, async act(page) { await page.locator('.log-row summary').first().click(); await page.locator('.how-to-read summary').click(); } },
   { name: 'sample-lift-sideways', path: LAT, async act(page) { await page.setViewportSize({ width: 844, height: 390 }); } },
   { name: 'sample-lifts-small', path: '/sample/lifts', async act(page) { await page.setViewportSize({ width: 320, height: 568 }); await page.reload(); await settled(page); } },
   { name: 'sample-lift-forced', path: LAT, async act(page) { await page.emulateMedia({ forcedColors: 'active' }); } },
@@ -48,7 +54,10 @@ const SHOTS: Shot[] = [
   { name: 'sample-lifts-full', path: '/sample/lifts', full: true },
   { name: 'sample-lifts-break', path: '/sample/lifts?on=2025-11-20' },
   { name: 'sample-lift', path: LAT },
-  { name: 'sample-lift-full', path: LAT, full: true },
+  { name: 'sample-lift-full', path: LAT, full: true, async act(page) { await page.locator('.how-to-read summary').click(); } },
+  { name: 'sample-lift-rear', path: '/sample/lifts/rear-delt-reverse-fly-machine' },
+  { name: 'sample-lift-dots', path: '/sample/lifts/leg-press-machine' },
+  { name: 'sample-lift-long-name', path: '/sample/lifts/back-extension-weighted-hyperextension' },
   { name: 'sample-lift-picked', path: LAT, act: pickSpot },
   { name: 'sample-lift-break', path: `${LAT}?on=2025-11-20` },
   { name: 'sample-lift-early', path: `${LAT}?on=2024-06-20` },
@@ -77,6 +86,8 @@ const SHOTS: Shot[] = [
   { name: 'own-1500-lift', as: 'fifteenHundred', path: '/lifts', act: openLift },
   { name: 'own-bodyweight-session', as: 'bodyweightOnly', path: '/session' },
   { name: 'own-bodyweight-lifts', as: 'bodyweightOnly', path: '/lifts' },
+  { name: 'own-ordinary-session', as: 'ordinaryLast', path: '/session' },
+  { name: 'own-bodyweight-last', as: 'bodyweightLast', path: '/session' },
   { name: 'own-typo-lift', as: 'typos', path: '/lifts', async act(page) { await page.locator('.tile a', { hasText: 'Possible typo' }).first().click(); await expect(page.locator('.typo')).toBeVisible(); } },
   { name: 'own-long-break-lifts', as: 'sixMonthBreak', path: '/lifts' },
   { name: 'own-awkward-lifts', as: 'awkwardNames', path: '/lifts', full: true },
@@ -110,7 +121,8 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     test.describe(`${size} ${colorScheme}`, () => {
       test.use({ viewport, colorScheme, contextOptions: { reducedMotion: 'reduce' }, deviceScaleFactor: size === 'phone' ? 2 : 1 });
       for (const shot of SHOTS.filter(s => ONLY.test(s.name))) {
-        test(shot.name, async ({ page, site, hevyFor }) => {
+        test(shot.name, async ({ page, site, hevyFor, unknown }) => {
+          unknown.add('/nope');
           await hevyFor(shot.as ?? 'empty');
           if (shot.as) await connect(page);
           await page.goto(shot.path);

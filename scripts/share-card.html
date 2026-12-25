@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- The picture that a shared link shows. scripts/make-share.mjs photographs it at 400 x 210, three times enlarged, so the labels of the map stay readable on a phone. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview picture</title>
+<style>
+  body { margin: 0; width: 400px; height: 210px; box-sizing: border-box; padding: 9px 7px 9px 13px; display: grid; grid-template-columns: 122px 1fr; gap: 0 6px; background: var(--map-land); color: var(--map-ink); }
+  .words { display: flex; flex-direction: column; }
+  h1 { margin: 3px 0 0; font: 700 25px/.98 'Barlow Condensed'; }
+  .name { margin: 11px 0 0; font: italic 500 15px/1.1 Newsreader; }
+  .foot { margin: auto 0 1px; font: 500 12px/1.15 'Barlow Condensed'; }
+  canvas { display: block; width: 100%; height: 100%; min-width: 0; }
+</style>
+</head>
+<body>
+<div class="words">
+  <h1>The most reps you have done at every weight</h1>
+  <p class="name">High Water Mark for Hevy</p>
+  <p class="foot">Sample.<br>Independent of Hevy.</p>
+</div>
+<canvas id="map"></canvas>
+<script type="module" src="./share-card.ts"></script>
+</body>
+</html>

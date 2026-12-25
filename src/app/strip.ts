@@ -36,6 +36,10 @@ function area(points: TidePoint[], value: (p: TidePoint) => number, x: (t: numbe
   return `${d}H${W}${closed ? `V${H}H0Z` : ''}`;
 }
 
+/** A break button is at least this wide, and two of them stand this far apart. */
+const LEAST_WIDTH = 44;
+const BETWEEN = 4;
+
 /** The timeline: the tide of the whole history, with a date to drag, play, and breaks to tap. */
 export function createStrip({ points, from, to, breaks, subject, onSeek, onPlay, onBreak }: StripOptions): Strip {
   const firstDay = dayOf(from);
@@ -65,35 +69,55 @@ export function createStrip({ points, from, to, breaks, subject, onSeek, onPlay,
 
   const buttons = breaks.filter(b => !b.ongoing && dayOf(b.to) > firstDay).map(b => {
     const width = share(b.to) - share(b.from);
-    const el = button([h('span', { class: 'tl-days' }, `${b.days} d`), at(h('span', { class: 'tl-bar' }), 0)], () => onBreak(b), {
+    const words = h('span', { class: 'tl-days' });
+    const el = button([words, at(h('span', { class: 'tl-bar' }), 0)], () => onBreak(b), {
       class: 'tl-break',
-      'aria-label': `${b.days} d. Show the break of ${plural(b.days, 'day')} from ${date(b.from)} to ${date(b.to)}`,
     });
     at(el, share(b.from) + width / 2);
-    return { b, el, width, middle: share(b.from) + width / 2 };
+    return { b, el, words, width, middle: share(b.from) + width / 2 };
   });
 
   const line = h('div', { class: 'tl' }, picture, ahead, hand, range, buttons.map(b => b.el), scale);
 
-  /** Labels never overlap: longer breaks win. The rest stay in the list of breaks on the page. */
-  function placeBreaks() {
+  /** Writes the labels, with "off" on the first of them to say what they are, and finds a place for each. False when some had to go. */
+  function tryBreaks(short: boolean, off: boolean): boolean {
     const width = line.clientWidth;
-    const taken: number[] = [];
-    for (const { el, middle, width: share } of [...buttons].sort((p, q) => q.b.days - p.b.days)) {
-      const px = middle * width;
-      const free = taken.every(other => Math.abs(other - px) >= 46);
-      el.hidden = !free;
-      if (free) taken.push(px);
-      (el.querySelector('.tl-bar') as HTMLElement).style.width = `${Math.max(3, share * width)}px`;
-      el.style.setProperty('--nudge', `${Math.max(0, 22 - px) - Math.max(0, px + 22 - width)}px`);
+    for (const [i, { b, el, words }] of buttons.entries()) {
+      el.hidden = false;
+      words.textContent = `${short ? `${b.days}\u00a0d` : plural(b.days, 'day')}${off && i === 0 ? '\u00a0off' : ''}`;
+      // The name of a button starts with the words that can be seen on it.
+      el.setAttribute('aria-label', `${words.textContent}. Show the break of ${plural(b.days, 'day')} from ${date(b.from)} to ${date(b.to)}`);
     }
+    const sized = buttons.map(button => ({ ...button, half: Math.max(LEAST_WIDTH, button.words.offsetWidth) / 2 }));
+    const taken: { px: number; half: number }[] = [];
+    // Where there is no room for all, longer breaks win. The rest stay in the list of breaks on the page.
+    for (const { el, middle, width: share, half } of sized.sort((p, q) => q.b.days - p.b.days)) {
+      const px = Math.max(half, Math.min(width - half, middle * width));
+      const free = taken.every(other => Math.abs(other.px - px) >= other.half + half + BETWEEN);
+      el.hidden = !free;
+      if (free) taken.push({ px, half });
+      el.style.setProperty('--room', `${half * 2}px`);
+      el.style.setProperty('--nudge', `${px - middle * width}px`);
+      (el.querySelector('.tl-bar') as HTMLElement).style.width = `${Math.max(3, share * width)}px`;
+    }
+    return taken.length === buttons.length;
   }
-  const watcher = new ResizeObserver(placeBreaks);
-  watcher.observe(line);
+  /** Shorter words come before leaving a break out. */
+  const placeBreaks = () => void (tryBreaks(false, true) || tryBreaks(true, true) || tryBreaks(true, false));
 
   const play = button(icon('play'), onPlay, { class: 'play', 'aria-label': 'Play the timeline' });
   const day = h('span', { class: 'strip-date' });
   const note = h('span', { class: 'strip-note' });
+  // Larger text needs new places too, and the date is a line of text that grows with it.
+  let measured = '';
+  const watcher = new ResizeObserver(() => {
+    const size = `${line.clientWidth}/${getComputedStyle(day).fontSize}`;
+    if (size === measured) return;
+    measured = size;
+    placeBreaks();
+  });
+  for (const el of [line, day]) watcher.observe(el);
+  void document.fonts?.ready.then(placeBreaks);
   const el = h('section', { class: 'strip', 'aria-label': 'Timeline' },
     h('div', { class: 'strip-head' }, play, h('div', { class: 'strip-text' }, day, note)), line);
 

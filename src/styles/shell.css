@@ -22,7 +22,7 @@
 /* The border of a chart: a black and white scale bar, here as the edge of the page. */
 .neatline { height: 8px; border-block: var(--line) solid var(--ink); background: repeating-linear-gradient(90deg, var(--ink) 0 40px, var(--paper) 40px 80px); }
 
-.banner { order: 4; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; border-top: 1px solid var(--rule); font-size: 0.9375rem; line-height: 1.3; }
+.banner { order: 4; flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0 16px; border-top: 1px solid var(--rule); font-size: 0.9375rem; line-height: 1.3; }
 .banner a, .banner button { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; flex: none; }
 .asking { position: absolute; right: var(--edge); margin-top: -16px; z-index: 5; padding: 3px 10px; background: var(--paper); border: 1px solid var(--ink); font-size: 0.875rem; line-height: 1.2; }
 .asking:empty { display: none; }
@@ -61,7 +61,7 @@
 .tl-hand::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--ink); border: 3px solid var(--paper); box-shadow: 0 0 0 1.5px var(--ink); }
 .tl input { position: absolute; inset: 14px 0 0; width: 100%; height: 60px; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
 .tl:has(input:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
-.tl-break { position: absolute; top: -8px; width: 44px; height: 44px; margin-left: calc(-22px + var(--nudge, 0px)); display: flex; flex-direction: column; align-items: center; font: 700 0.875rem/1 var(--figures); padding-top: 8px; z-index: 1; }
+.tl-break { position: absolute; top: -8px; width: var(--room, 56px); height: 44px; margin-left: calc(var(--room, 56px) / -2 + var(--nudge, 0px)); display: flex; flex-direction: column; align-items: center; font: 700 0.875rem/1 var(--figures); padding-top: 8px; z-index: 1; }
 .tl-days { white-space: nowrap; }
 .tl-bar { display: block; height: 2px; margin-top: 3px; background: currentColor; position: relative; left: calc(var(--nudge, 0px) * -1) !important; }
 .tl-break:hover { text-decoration: underline; }

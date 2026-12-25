@@ -142,24 +142,34 @@ export function setsText(marks: Mark[], units: Units): string {
 
 // ---------- One lift at one moment ----------
 
+/** For a lift that is also done without a weight: the map knows only the sets that have one, so the words say so. */
+const weighted = (lift: Lift) => (lift.bare.length > 0 ? ' with weight' : '');
+const notYet = (lift: Lift, t: number) => (lift.bare.some(at => at <= t) ? `No set with weight yet. The first is on ${date(lift.firstT)}.` : `Not logged yet. The first set is on ${date(lift.firstT)}.`);
+/** The last time the lift was done at all. */
+const lastDay = (lift: Lift, t: number) => date(insights.lastDone(lift, t)!);
+
 export interface LiftNow {
   state: LiftState;
-  /** Null when the lift had not been logged yet. */
+  /** The last set with a weight. Null when there was none yet. */
   lastDone: number | null;
   days: number;
   window: number;
   covered: number;
   reached: number;
+  /** Done within the window, with a weight or without. */
+  lately: boolean;
 }
 
 export function liftNow(lift: Lift, coast: Coast, t: number): LiftNow {
   const seen = lift.marks.filter(m => m.t <= t);
+  const window = insights.tideWindow(lift, t);
+  const coverage = insights.coverage(lift, t);
   return {
     state: insights.liftState(lift, coast, t),
     lastDone: seen.at(-1)?.t ?? null,
     days: new Set(seen.map(m => dayOf(m.t))).size,
-    window: insights.tideWindow(lift, t),
-    ...insights.coverage(lift, t),
+    window, ...coverage,
+    lately: coverage.covered > 0 || lift.bare.some(at => at <= t && at > t - window * DAY_MS),
   };
 }
 
@@ -171,35 +181,157 @@ export const share = (part: number, whole: number) => (part < whole ? `${count(p
 /** One lift at one moment, the human facts first. `end` is the end of the timeline. */
 export function stateWords(now: LiftNow, lift: Lift, t: number, end: number, units: Units): string[] {
   const { state, lastDone, days, window, covered } = now;
-  if (lastDone === null) return [`Not logged yet. The first set is on ${date(lift.firstT)}.`];
+  if (lastDone === null) return [notYet(lift, t)];
   const past = dayOf(t) < dayOf(end);
   const ago = dayOf(t) - dayOf(lastDone);
   const sets = lift.marks.filter(m => m.t <= t).length;
   const last = lift.events.findLast(e => e.t <= t)!;
   const moved = `The high-water mark ${past ? 'had ' : ''}last moved on ${date(last.t)}, with ${setText(last.corner, units)}.`;
-  const totals = `${past ? `By ${date(t)}: ` : ''}${plural(sets, 'set')} on ${plural(days, 'training day')} since ${date(lift.firstT)}.`;
-  const done = `Last done ${date(lastDone)}${ago === 0 ? '' : `, ${plural(ago, 'day')} earlier`}.`;
+  const totals = `${past ? `By ${date(t)}: ` : ''}${plural(sets, 'set')} on ${plural(days, 'training day')}${weighted(lift)} since ${date(lift.firstT)}.`;
+  const done = `Last done${weighted(lift)} ${date(lastDone)}${ago === 0 ? '' : `, ${plural(ago, 'day')} earlier`}.`;
   switch (state) {
     case 'retired':
-      return [`Retired. Last done ${date(lastDone)}, while training went on without it.`, moved, totals];
+      return [`Retired. Last done ${lastDay(lift, t)}, while training went on without it.`, moved, totals];
     case 'charting':
       return [`Still charting: ${plural(days, 'training day')} so far. After ${CHARTING_DAYS}, the app also names sets that no earlier set matched or beat.`, `${totals} ${done}`];
     case 'resting':
     case 'active':
-      return [moved, `${totals} ${done}${covered === 0 ? ` Nothing in the last ${window} days, so there is no blue. The line stays where it was.` : ''}`];
+      return [moved, `${totals} ${done}${covered === 0 ? ` Nothing${weighted(lift)} in the last ${window} days, so there is no blue. The line stays where it was.` : ''}`];
   }
 }
 
-/** How far back "lately" reaches on this lift, for the key. */
+// ---------- The two lines above a map ----------
+
+const sameSet = (a: Corner, b: Corner) => a.kg === b.kg && a.reps === b.reps;
+const sameEdge = (a: Corner[], b: Corner[]) => a.length === b.length && a.every((c, i) => sameSet(c, b[i]!));
+
+/** True when only sets that may be typos stand at this corner by `t`. */
+export function onlyTypos(lift: Lift, corner: Corner, t: number, typos: Mark[]): boolean {
+  const here = (m: Mark) => m.t <= t && sameSet(cornerOf(lift, m), corner);
+  return typos.some(here) && !lift.marks.some(m => !typos.includes(m) && here(m));
+}
+
+export interface SummaryWords {
+  best: { label: string; text: string };
+  /** `colour` is null while the lift has not been logged, and then there is no second line. */
+  lately: { colour: 'water' | 'retired' | null; label: string; text: string };
+}
+export interface SummaryOptions {
+  /** Possible typos nobody has judged yet. */
+  typos?: Mark[];
+  /** The same exercise also has working sets without a weight, which are on no map. */
+  unweighted?: boolean;
+}
+type SummaryNow = Pick<LiftNow, 'state' | 'lastDone' | 'window'>;
+
+/** A corner in words, with a warning when only a set that may be a typo stands there. */
+const tellSet = (lift: Lift, t: number, units: Units, typos: Mark[]) => (c: Corner) =>
+  `${setText(c, units)}${onlyTypos(lift, c, t, typos) ? ' (possible typo)' : ''}`;
+
+/** The sets that stand for the whole edge, heaviest first: its two ends, and the hardest corner when that is neither. */
+export function bestSets(edge: Corner[]): Corner[] {
+  const ends = edge.filter((_, i) => i === 0 || i === edge.length - 1);
+  const [hardest] = edge.filter(c => ends.every(end => effort(c) > effort(end) + 1e-9)).sort((a, b) => effort(b) - effort(a));
+  return edge.filter(c => ends.includes(c) || c === hardest).reverse();
+}
+
+/** The same sets as a line of its own, for a poster. Empty while nothing is logged. */
+export function bestLine(lift: Lift, t: number, units: Units, { typos = [], unweighted = false }: SummaryOptions = {}): string {
+  const best = bestSets(engine.edgeAt(lift, t)).map(tellSet(lift, t, units, typos));
+  if (best.length === 0) return '';
+  // Glued, so that a narrow poster breaks the line between its two sentences.
+  const added = unweighted ? '\u00a0with\u00a0weight' : '';
+  return best.length === 2 ? `Heaviest\u00a0${best[0]}. Most\u00a0reps${added}\u00a0${best[1]}.` : `Best${added}\u00a0${best.join(', ')}.`;
+}
+
+/** What the thick line and the blue say at one moment. Every set named is a corner of one of the two edges. */
+export function summaryWords(lift: Lift, now: SummaryNow, t: number, units: Units, { typos = [], unweighted = false }: SummaryOptions = {}): SummaryWords {
+  const best = engine.edgeAt(lift, t);
+  if (now.lastDone === null || best.length === 0) {
+    return { best: { label: '', text: notYet(lift, t) }, lately: { colour: null, label: '', text: '' } };
+  }
+  const told = tellSet(lift, t, units, typos);
+  const sets = bestSets(best).map(told);
+  return {
+    best: {
+      label: unweighted ? 'Best with weight:' : 'Best:',
+      text: sets.length === 2 ? `heaviest ${sets[0]}, most reps ${sets[1]}` : sets.join(', '),
+    },
+    lately: now.state === 'retired' ? { colour: 'retired', label: 'Retired:', text: `last done ${lastDay(lift, t)}` }
+      : latelyWords(best, engine.tideAt(lift, t, now.window), now, told, unweighted),
+  };
+}
+
+function latelyWords(best: Corner[], recent: Corner[], { lastDone, window }: SummaryNow, told: (c: Corner) => string, unweighted: boolean): SummaryWords['lately'] {
+  const text = recent.length === 0 ? `nothing. Last ${unweighted ? 'with weight' : 'done'} ${date(lastDone!)}`
+    : sameEdge(recent, best) ? 'level with the best'
+    : recent.length === 1 ? `up to ${told(recent[0]!)}`
+    : `${told(recent.at(-1)!)} to ${told(recent[0]!)}`;
+  return { colour: 'water', label: `Lately${unweighted ? ' with weight' : ''}, ${window} days:`, text };
+}
+
+/**
+ * Every pair of lines the timeline can show, so that room can be kept for the longest. They change only when a set is logged
+ * or stops being recent, and a set stays recent for the window in force on the latest day the lift was done.
+ */
+export function everySummary(lift: Lift, coast: Coast, end: number, units: Units, options: SummaryOptions): SummaryWords[] {
+  const logged = [...new Set(lift.marks.map(m => m.t))];
+  const leaving = logged.flatMap((t, i) => {
+    const stays = insights.tideWindow(lift, t) * DAY_MS;
+    return logged.slice(0, i + 1).map(set => set + stays).filter(left => left > t && left < (logged[i + 1] ?? Infinity));
+  });
+  const times = [coast.firstT, end, ...logged, ...leaving].filter(t => t <= end);
+  return times.map(t => summaryWords(lift, {
+    state: insights.liftState(lift, coast, t), lastDone: lift.marks.findLast(m => m.t <= t)?.t ?? null, window: insights.tideWindow(lift, t),
+  }, t, units, options));
+}
+
+// ---------- Two true examples for the key ----------
+
+/** A set that shows the rule: the hardest of the recent edge, or of the whole edge when nothing is recent. Null when it covers nothing else. */
+export function exampleOf(lift: Lift, t: number, units: Units): { set: Corner; recent: boolean; text: string } | null {
+  const tide = engine.tideAt(lift, t, insights.tideWindow(lift, t));
+  const recent = tide.length > 0;
+  const [set] = [...(recent ? tide : engine.edgeAt(lift, t))].sort((a, b) => effort(b) - effort(a));
+  if (!set) return null;
+  const covers = [set.kg > lift.weights[0]! && 'less weight', set.reps > 1 && 'fewer reps'].filter(part => part !== false);
+  return covers.length === 0 ? null : { set, recent, text: `${setText(set, units)} also covers ${covers.join(' and ')}` };
+}
+
+/** The spot with the most sets by `t`, the heavier one on a tie. */
+export function busiestSpot(lift: Lift, t: number): { set: Corner; sets: number } | null {
+  const spots = new Map<string, { set: Corner; sets: number }>();
+  for (const mark of lift.marks) {
+    if (mark.t > t) break;
+    const set = cornerOf(lift, mark);
+    const id = `${set.kg}x${set.reps}`;
+    const spot = spots.get(id) ?? { set, sets: 0 };
+    spot.sets++;
+    spots.set(id, spot);
+  }
+  return [...spots.values()].sort((a, b) => b.sets - a.sets || b.set.kg - a.set.kg || b.set.reps - a.set.reps)[0] ?? null;
+}
+
+/** How far back "lately" reaches on this lift, for the notes below its map. */
 export const windowWords = ({ window, days }: LiftNow) => days < 2
   ? `On this lift, lately means the last ${window} days, until a second training day shows its usual gap.`
   : `On this lift, lately means the last ${window} days: twice its usual gap between sessions, never under 14 or over 28.`;
 
 /** The short line under a small map. */
 export function captionWords(lift: Lift, t: number): string {
-  const last = lift.marks.findLast(m => m.t <= t);
-  if (!last) return `Not logged until ${date(lift.firstT)}`;
-  return dayOf(last.t) === dayOf(t) ? 'Done this day' : `Last done ${date(last.t)}`;
+  const last = insights.lastDone(lift, t);
+  if (last === null) return `${lift.bare.some(at => at <= t) ? 'No weight' : 'Not'} logged until ${date(lift.firstT)}`;
+  return dayOf(last) === dayOf(t) ? 'Done this day' : `Last done ${date(last)}`;
+}
+
+/** What the timeline of one lift says at a moment without a break. `end` is the end of the timeline. */
+export function momentWords(lift: Lift, now: LiftNow, t: number, end: number): string {
+  if (now.lastDone === null) return `${lift.bare.some(at => at <= t) ? 'No weight' : 'Not'} logged yet`;
+  if (now.state === 'retired') return 'Retired by this date';
+  if (now.covered === 0) return `${lift.bare.length > 0 ? 'Nothing with weight' : 'Not done'} in the last ${now.window} days`;
+  if (dayOf(t) >= dayOf(end)) return `High-water mark last moved ${date(lift.events.at(-1)!.t)}`;
+  const matched = `${share(now.covered, now.reached)} combination${now.reached === 1 ? '' : 's'} matched lately`;
+  return matched[0]!.toUpperCase() + matched.slice(1);
 }
 
 /** The heaviest set by then, with the most reps done at that weight. */
@@ -218,7 +350,7 @@ export function groundTaken(lift: Lift, now: LiftNow, t: number): Corner[] {
 /** What a small map shows beyond the lines under it, for people who cannot see it. */
 export function tileWords(lift: Lift, now: LiftNow, t: number, units: Units): string {
   if (now.lastDone === null) return '';
-  const lately = now.state === 'retired' ? 'Retired' : now.covered === 0 ? 'Nothing lately' : `Done lately: ${share(now.covered, now.reached)} ${combinations(now.reached)}`;
+  const lately = now.state === 'retired' ? 'Retired' : now.covered === 0 ? `Nothing${weighted(lift)} lately` : `Done lately: ${share(now.covered, now.reached)} ${combinations(now.reached)}`;
   return `. Most reps ${setText(engine.edgeAt(lift, t)[0]!, units)}. ${lately}.`;
 }
 
@@ -276,23 +408,54 @@ export function justPast(lift: Lift, units: Units, limit = 4): NextStep[] {
 
 // ---------- All lifts at one moment ----------
 
-/** The lifts drawn on the coastline, and no others, so that the words count what the picture shows. `away` is true in a break. */
-export interface CoastNow { drawn: number; logged: number; lately: number; lastSession: number | null; away: boolean; /** The lift's name when only one is drawn. */ only?: string }
+/** Every lift in use at the end of the timeline, also those the coastline has no room for. */
+export interface CoastNow { lifts: number; logged: number; lately: number; /** The lift's name when there is only one. */ only?: string }
 
-export function coastWords({ drawn, logged, lately, lastSession, away, only }: CoastNow): string {
-  if (away && lately === 0 && logged > 0 && lastSession !== null) return `Last session ${date(lastSession)}. ${drawn === 1 ? 'The mark stands.' : 'Every mark stands.'}`;
-  if (drawn === 1) return `${only ?? 'This lift'} was ${lately ? 'done lately' : logged ? 'not done lately' : 'not logged yet'}.`;
-  if (logged === 0) return `None of these ${count(drawn)} lifts logged yet.`;
-  return `${lately === 0 ? 'None' : lately === drawn ? 'All' : count(lately)} of these ${count(drawn)} lifts ${lately === 1 ? 'was' : 'were'} done lately.`;
+export function coastWords({ lifts, logged, lately, only }: CoastNow): string {
+  if (lifts === 1) return `${only ?? 'This lift'} was ${lately ? 'done lately' : logged ? 'not done lately' : 'not logged yet'}.`;
+  const many = `${count(lifts)} lifts`;
+  if (logged === 0) return `None of ${many} logged yet.`;
+  return `${lately === 0 ? 'None of' : lately === lifts ? 'All' : `${count(lately)} of`} ${many} done lately.`;
 }
 
-/** What the lifts on the coastline are. The choice is made once, for the end of the timeline, and the picture keeps it in a replay. */
+/** True when a recent set has as many reps as were ever done at its weight or heavier. */
+export function isLevel(lift: Lift, now: LiftNow, t: number): boolean {
+  if (now.covered === 0) return false;
+  const most = (edge: Corner[], kg: number) => edge.find(c => c.kg >= kg)?.reps;
+  const [best, recent] = [engine.edgeAt(lift, t), engine.tideAt(lift, t, now.window)];
+  return recent.some(c => most(best, c.kg) === c.reps);
+}
+
+/** How the recent sets compare with the bests. `windows` are those of the lifts done lately; without any there is nothing to compare. */
+export function levelWords({ lifts, level, windows }: { lifts: number; level: number; windows: number[] }): string {
+  if (windows.length === 0) return '';
+  const who = lifts === 1 ? (level ? 'It' : 'It has not') : level === 0 ? 'None' : level === lifts ? 'All' : count(level);
+  return `${who} matched or ${lifts === 1 && level === 0 ? 'beaten' : 'beat'} a best in ${lastDays(windows)}.`;
+}
+
+/** How to read the coastline, in one breath. On a phone it holds only some of the lifts. */
+export const coastRule = (drawn: number, lifts = drawn) => (drawn === 1
+  ? 'The higher the line, the more reps.'
+  : drawn < lifts ? `Each stretch is one of the ${count(drawn)} most trained. Further from the middle bar means more reps.`
+  : 'Each stretch of coast is one lift. The further it runs from the middle bar, the more reps.');
+
+/** What a break leaves as it was. */
+export const breakWords = (lastSession: number, drawn: number) => `Last session ${date(lastSession)}. ${drawn === 1 ? 'The mark stands.' : 'Every mark stands.'}`;
+
+/** How far back the blue of the coastline reaches, given the windows of the lifts that have any. */
+export const coastWindow = (windows: number[]): string => `Lately, ${lastDays(windows)}${new Set(windows).size > 1 ? ', by lift' : ''}`;
+function lastDays(windows: number[]): string {
+  const [short, long] = [Math.min(...windows), Math.max(...windows)];
+  return short === long ? `the last ${long} days` : `the last ${short} to ${long} days`;
+}
+
+/** Which lifts are on the coastline. The choice is made once, for the end of the timeline, and the picture keeps it in a replay. */
 export function coastCaption(drawn: number, inUse: number, retired: number, now: number): string {
-  const bar = 'one block of the bar per weight, lightest on the left. Reps count outwards. A dot is a spot where a set was logged.';
   const below = retired > 0 && inUse > 0 ? ` ${plural(retired, 'retired lift')} ${retired === 1 ? 'is' : 'are'} below.` : '';
-  if (drawn === 1) return `The bar has one block per weight, lightest on the left. Reps count upwards. A dot is a spot where a set was logged.${below}`;
-  const which = inUse === 0 ? `${count(drawn)} retired lifts` : drawn < inUse ? `The ${count(drawn)} most trained of the ${count(inUse)} lifts in use on ${date(now)}` : `The ${count(drawn)} lifts in use on ${date(now)}`;
-  return `${which}, side by side along the water.${below} Each has ${bar}`;
+  const bar = 'One block of the bar per weight, lightest on the left.';
+  if (drawn === 1) return `${bar}${below}`;
+  const which = inUse === 0 ? `${count(drawn)} retired lifts` : drawn < inUse ? `the ${count(drawn)} most trained of the ${count(inUse)} lifts in use on ${date(now)}` : `the ${count(drawn)} lifts in use on ${date(now)}`;
+  return `These are ${which}.${below} ${bar}`;
 }
 
 // ---------- Breaks and lists ----------

@@ -1,3 +1,4 @@
+import type { SummaryOptions } from '../app/words';
 import type { Coast, Lift, Units, Workout } from '../types';
 import { BRAND } from '../brand';
 import { coastPoster, coastWords } from './coast';
@@ -14,6 +15,8 @@ export interface PosterOptions {
   /** With `lift`: the poster leads with one set of one session, and is charted as of that session instead of `t`. */
   moment?: Moment;
   coast: Coast; workouts: Workout[]; t: number; units: Units; theme: Theme; caption?: string;
+  /** With `lift`: what its best sets need said about them. */
+  summary?: SummaryOptions;
 }
 
 /** Builds the SVG. No DOM and no clock, so the same input always gives the same sheet. */

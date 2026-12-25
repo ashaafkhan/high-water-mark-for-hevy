@@ -2,7 +2,16 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "regions": ["fra1"],
-  "rewrites": [{ "source": "/((?!api/|assets/|.*\\.[a-z0-9]+$).*)", "destination": "/index.html" }],
+  "trailingSlash": false,
+  "git": { "deploymentEnabled": { "next": false } },
+  "rewrites": [
+    { "source": "/session", "destination": "/app.html" },
+    { "source": "/lifts", "destination": "/app.html" },
+    { "source": "/data", "destination": "/app.html" },
+    { "source": "/privacy", "destination": "/app.html" },
+    { "source": "/sample", "destination": "/app.html" },
+    { "source": "/sample/(.*)", "destination": "/app.html" }
+  ],
   "functions": { "api/*.ts": { "maxDuration": 45 } },
   "headers": [
     {

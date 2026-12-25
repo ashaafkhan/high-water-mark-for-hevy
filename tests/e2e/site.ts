@@ -1,7 +1,7 @@
 // The built site and its real functions on a local port, with the mock Hevy behind them. Nothing here reaches the internet.
 import { expect, test as base, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
@@ -19,7 +19,7 @@ import { FIXTURE_NOW, lifters, type LifterName } from '../fixtures/lifters';
 const DIST = 'dist';
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.map': 'application/json',
-  '.woff': 'font/woff', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain',
 };
 
 type Handler = (request: Request) => Response | Promise<Response>;
@@ -32,6 +32,14 @@ interface VercelConfig {
 const vercel = JSON.parse(readFileSync('vercel.json', 'utf8')) as VercelConfig;
 const rewrites = vercel.rewrites.map(r => ({ from: new RegExp(`^${r.source}$`), to: r.destination }));
 const headerRules = vercel.headers.map(r => ({ from: new RegExp(`^${r.source}$`), headers: r.headers }));
+
+const isFile = (path: string) => !normalize(path).includes('..') && statSync(join(DIST, normalize(path)), { throwIfNoEntry: false })?.isFile() === true;
+/** As on Vercel: a file wins over a rewrite, a folder answers with its index, and an unknown address gets 404.html. */
+function fileFor(pathname: string): { path: string; status: number } {
+  const plain = decodeURI(pathname);
+  const path = [plain, `${plain.replace(/\/$/, '')}/index.html`, rewrites.find(r => r.from.test(pathname))?.to].find(p => p !== undefined && isFile(p));
+  return path ? { path, status: 200 } : { path: '/404.html', status: 404 };
+}
 
 async function answer(req: IncomingMessage, res: ServerResponse, origin: string) {
   const url = new URL(req.url ?? '/', origin);
@@ -50,10 +58,8 @@ async function answer(req: IncomingMessage, res: ServerResponse, origin: string)
     return void res.end(Buffer.from(await response.arrayBuffer()));
   }
 
-  // A file wins over a rewrite, as on Vercel.
-  let path = url.pathname === '/' ? '/index.html' : decodeURI(url.pathname);
-  if (!existsSync(join(DIST, normalize(path)))) path = rewrites.find(r => r.from.test(url.pathname))?.to ?? '';
-  if (!path || normalize(path).includes('..')) return void res.writeHead(404).end();
+  const { path, status } = fileFor(url.pathname);
+  res.statusCode = status;
   res.setHeader('content-type', TYPES[extname(path)] ?? 'application/octet-stream');
   res.end(readFileSync(join(DIST, normalize(path))));
 }
@@ -119,6 +125,8 @@ export function rawWorkouts(clean: Workout[]): object[] {
 
 interface TestFixtures {
   problems: string[];
+  /** Addresses this test opens although they do not exist. Any other missing file is a problem. */
+  unknown: Set<string>;
   /** Puts this lifter's history into the mock Hevy and returns the mock, to act out failures. */
   hevyFor(lifter: LifterName | Workout[]): Promise<MockHevy>;
 }
@@ -145,8 +153,10 @@ export const test = base.extend<TestFixtures, { site: Site }>({
     await Promise.all(started.map(mock => mock.stop()));
   },
 
+  unknown: async ({}, use) => use(new Set()),
+
   /** Fails on any console error, page error, blocked resource or request to another site, in every tab. */
-  problems: [async ({ context, site }, use) => {
+  problems: [async ({ context, site, unknown }, use) => {
     const problems: string[] = [];
     context.on('weberror', e => problems.push(String(e.error().stack)));
     context.on('console', m => {
@@ -158,7 +168,7 @@ export const test = base.extend<TestFixtures, { site: Site }>({
       if (/^https?:/.test(r.url()) && !local) problems.push(`outside request: ${r.url()}`);
     });
     context.on('response', r => {
-      if (r.status() === 404 && !r.url().includes('/api/')) problems.push(`missing file: ${r.url()}`);
+      if (r.status() === 404 && !r.url().includes('/api/') && !unknown.has(new URL(r.url()).pathname)) problems.push(`missing file: ${r.url()}`);
     });
     await use(problems);
     expect(problems).toEqual([]);

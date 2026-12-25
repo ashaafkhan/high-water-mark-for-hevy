@@ -150,14 +150,12 @@ function atWeight(lift: Lift, kg: number, t: number): AtWeight | null {
 interface ActiveDay { t: number; day: number; active: number }
 const coastIndexes = new WeakMap<Coast, ActiveDay[]>();
 
-/** Built from mapped sets plus the first and last workout: a Coast holds no dates for sessions with nothing on a map. */
+/** Every workout counts as training, whatever is in it, as for the breaks. */
 function activeDays(coast: Coast): ActiveDay[] {
   let days = coastIndexes.get(coast);
   if (!days) {
-    const times = coast.lifts.flatMap(lift => indexOf(lift).days.map(d => d.t));
-    if (coast.workouts > 0) times.push(coast.firstT, coast.lastT);
     days = [];
-    for (const t of times.sort((a, b) => a - b)) {
+    for (const t of coast.starts) {
       const day = dayOf(t);
       const last = days.at(-1);
       if (last?.day !== day) days.push({ t, day, active: last ? last.active + Math.min(BREAK_DAYS, day - last.day) : 0 });
@@ -167,20 +165,27 @@ function activeDays(coast: Coast): ActiveDay[] {
   return days;
 }
 
+/** The last time a lift was done by `t`, with a weight or without. Null when it had never been on a map by then. */
+function lastDone(lift: Lift, t: number): number | null {
+  const mapped = lift.marks[countUntil(lift.marks, t) - 1]?.t;
+  return mapped === undefined ? null : Math.max(mapped, lift.bare.findLast(at => at <= t) ?? 0);
+}
+
 /**
  * Retired is checked first, so a lift tried once long ago is retired, not still charting.
  * Its 60 days are counted up to the lifter's latest session, with any one gap in training counting for 14 at most.
- * A break therefore never retires a lift by itself, and neither does the first session back.
+ * A break therefore never retires a lift by itself, and neither does the first session back. Nor is a lift retired
+ * that is still done without a weight.
  */
 function liftState(lift: Lift, coast: Coast, t: number): LiftState {
   const { days } = indexOf(lift);
   const count = countUntil(days, t);
-  const last = days[count - 1];
-  if (!last) return 'charting';
+  const last = lastDone(lift, t);
+  if (last === null) return 'charting';
   const training = activeDays(coast);
   const latest = training[countUntil(training, t) - 1];
-  const lastDone = training[countUntil(training, last.t) - 1];
-  if (latest && lastDone && latest.active - lastDone.active >= RETIRED_DAYS) return 'retired';
+  const then = training[countUntil(training, last) - 1];
+  if (latest && then && latest.active - then.active >= RETIRED_DAYS) return 'retired';
   if (count < CHARTING_DAYS) return 'charting';
   const lastMark = lift.marks[countUntil(lift.marks, t) - 1]!;
   return lastMark.t > t - tideWindow(lift, t) * DAY_MS ? 'active' : 'resting';
@@ -490,5 +495,5 @@ function lead(report: SessionReport, coast: Coast): Lead {
   return found ?? { kind: 'nothing-mapped' };
 }
 
-export const insights: Insights = { tideWindow, liftState, breaks, coverage, tideLine, lead, atWeight, latestNewGround, sessionIds };
-export { tideWindow, liftState, breaks, coverage, tideLine, lead, atWeight, latestNewGround, sessionIds };
+export const insights: Insights = { tideWindow, lastDone, liftState, breaks, coverage, tideLine, lead, atWeight, latestNewGround, sessionIds };
+export { tideWindow, lastDone, liftState, breaks, coverage, tideLine, lead, atWeight, latestNewGround, sessionIds };

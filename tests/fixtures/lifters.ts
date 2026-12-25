@@ -293,6 +293,35 @@ function nullsAndEmpties(): Workout[] {
   });
 }
 
+/** The last session is lighter and shorter than earlier ones on every lift. */
+function ordinaryLast(): Workout[] {
+  const workouts = weighted('ordinaryLast', FULL_BODY, { count: 40 });
+  for (const set of workouts.at(-1)!.exercises.flatMap(e => e.sets)) {
+    set.kg = Math.max(2.5, Math.floor((set.kg! * 0.7) / 2.5) * 2.5);
+    set.reps = Math.max(1, set.reps! - 3);
+  }
+  return workouts;
+}
+
+/** Forty ordinary sessions, then one with nothing but push-ups. */
+function bodyweightLast(): Workout[] {
+  const workouts = weighted('bodyweightLast', FULL_BODY, { count: 41 });
+  workouts.at(-1)!.exercises = [exercise('Push Up', [{ reps: 20 }, { reps: 18 }])];
+  return workouts;
+}
+
+/** Rows all year. Pull-ups and chin-ups with a weight, given up in July and three weeks ago, and without one ever since. */
+function sometimesWeighted(): Workout[] {
+  const name = 'sometimesWeighted';
+  const rng = rngFor(name);
+  const row = trainer(spec('Seated Cable Row', 40, 5, 8, 12), { rng, rpe: true, toKg: (w) => w });
+  const until = { pull: Date.parse('2026-07-26T00:00:00Z'), chin: Date.parse('2026-12-05T00:00:00Z') };
+  return calendar(rng, 120, THREE_A_WEEK).map((start, i) => {
+    const sets = (last: number, kg: number): SetFields[] => [{ kg: start < last ? kg : null, reps: 5 + (i % 3) }, { kg: 0, reps: 8 }];
+    return workout(name, i, 'Pull', start, 45, [row(), exercise('Pull Up', sets(until.pull, 10)), exercise('Chin Up', sets(until.chin, 5))]);
+  });
+}
+
 // ---------- The cast ----------
 
 /** Oldest workout first, except `shuffledOrder`. */
@@ -316,6 +345,9 @@ export const lifters = {
   awkwardNames,
   ninetyExercises,
   nullsAndEmpties,
+  ordinaryLast,
+  bodyweightLast,
+  sometimesWeighted,
 } satisfies Record<string, () => Workout[]>;
 
 export type LifterName = keyof typeof lifters;
