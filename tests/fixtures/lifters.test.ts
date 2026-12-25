@@ -104,6 +104,21 @@ describe('believable progress', () => {
 });
 
 describe('special properties', () => {
+  it('ordinaryLast ends with sets that had all been beaten before', () => {
+    const ws = lifters.ordinaryLast();
+    const earlier = exercisesOf(ws.slice(0, -1));
+    for (const e of ws.at(-1)!.exercises) for (const s of e.sets.filter((x) => x.type !== 'warmup')) {
+      const old = earlier.filter((x) => x.title === e.title).flatMap((x) => x.sets).filter((x) => x.type !== 'warmup');
+      expect(old.some((x) => x.kg! >= s.kg! && x.reps! >= s.reps! && (x.kg! > s.kg! || x.reps! > s.reps!))).toBe(true);
+    }
+  });
+
+  it('bodyweightLast ends without a weight, after sessions with one', () => {
+    const ws = lifters.bodyweightLast();
+    expect(setsOf(ws.slice(-1)).every((s) => s.kg === null)).toBe(true);
+    expect(setsOf(ws.slice(0, -1)).every((s) => s.kg! > 0)).toBe(true);
+  });
+
   it.each([['empty', 0], ['oneWorkout', 1], ['fiveWorkouts', 5], ['fortyNoEffort', 40], ['sixHundred', 600], ['fifteenHundred', 1500]] as const)('%s has %i workouts', (name, n) => {
     expect(lifters[name]()).toHaveLength(n);
   });
@@ -199,6 +214,13 @@ describe('special properties', () => {
     for (const e of exercisesOf(lifters.ninetyExercises())) counts.set(e.title, (counts.get(e.title) ?? 0) + 1);
     expect(counts.size).toBe(90);
     expect(new Set(counts.values())).toEqual(new Set([10]));
+  });
+
+  it('sometimesWeighted drops the weight of two lifts and goes on without it', () => {
+    const ws = lifters.sometimesWeighted();
+    const lastWith = (title: string) => ws.findLast((w) => w.exercises.some((e) => e.title === title && e.sets.some((s) => s.kg! > 0)))!.start;
+    expect([lastWith('Pull Up') < '2026-07-27', lastWith('Chin Up') < '2026-12-06']).toEqual([true, true]);
+    expect(ws.at(-1)!.exercises.map((e) => e.title)).toEqual(['Seated Cable Row', 'Pull Up', 'Chin Up']);
   });
 
   it('nullsAndEmpties has empty workouts, empty exercises, blank and half-filled sets, and good sets', () => {
