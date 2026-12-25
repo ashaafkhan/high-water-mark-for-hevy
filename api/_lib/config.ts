@@ -16,7 +16,7 @@ export function readConfig(env: Env = process.env): Config | null {
   const appUrl = appOrigin(env);
   if (!clientId || !clientSecret || key.length !== 32 || !appUrl) return null;
 
-  const overrides = env.VERCEL_ENV === 'production' ? {} : env;
+  const overrides = onOwnMachine(env) ? env : {};
   return {
     clientId, clientSecret, key, appUrl,
     redirectUri: `${appUrl}/api/callback`,
@@ -25,9 +25,14 @@ export function readConfig(env: Env = process.env): Config | null {
   };
 }
 
+/** Judged by the address, because a host can be set up not to pass VERCEL_ENV on. */
+const onOwnMachine = (env: Env): boolean => {
+  const origin = appOrigin(env);
+  return origin !== null && new URL(origin).hostname === 'localhost' && env.VERCEL_ENV !== 'production' && env.VERCEL_ENV !== 'preview';
+};
+
 /** On a deployed site nobody can connect while the privacy notice still has gaps. A developer's machine and the tests may. */
-const readyForAccounts = (env: Env): boolean =>
-  (env.VERCEL_ENV !== 'production' && env.VERCEL_ENV !== 'preview') || legalGaps().length === 0;
+const readyForAccounts = (env: Env): boolean => onOwnMachine(env) || legalGaps().length === 0;
 
 /** The shutdown switch: ends every session at its next visit. */
 export const connectionsClosed = (env: Env = process.env): boolean => env.CONNECTIONS_CLOSED === '1';

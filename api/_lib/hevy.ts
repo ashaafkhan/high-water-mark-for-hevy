@@ -93,18 +93,18 @@ function saveRefreshed(session: Session, key: Buffer): string {
  * even when a later step fails, and a session Hevy no longer accepts is cleared.
  */
 export async function withSession(
-  incoming: Request, config: Config | null, work: (connection: Connection) => Promise<unknown>,
+  incoming: Request, config: Config | null, work: (connection: Connection) => Promise<unknown>, renewMs = REFRESH_EARLY_MS,
 ): Promise<Response> {
   if (!config) return fail('connect-closed');
   const saved = readSession(incoming, config.key);
   if (!saved) return fail('signed-out', [clearSession()]);
-  const response = await answer(config, saved, work);
+  const response = await answer(config, saved, work, renewMs);
   // Logout already cleared the cookie, and a new login may have set another since.
   return ended.has(saved.id) ? fail('signed-out') : response;
 }
 
 async function answer(
-  config: Config, saved: Session, work: (connection: Connection) => Promise<unknown>,
+  config: Config, saved: Session, work: (connection: Connection) => Promise<unknown>, renewMs: number,
 ): Promise<Response> {
   const cookies: string[] = [];
   try {
@@ -129,7 +129,7 @@ async function answer(
       return response.json();
     }
 
-    if (saved.expiresAt - Date.now() < REFRESH_EARLY_MS) await renew();
+    if (saved.expiresAt - Date.now() < renewMs) await renew();
     return json(await work(connection), cookies);
   } catch (error) {
     const code = error instanceof ApiError ? error.code : 'hevy-unavailable';

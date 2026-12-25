@@ -128,6 +128,17 @@ describe('connecting', () => {
     expect(visitor.session).not.toBeNull();
   });
 
+  it.each([['cross-site', '/'], ['same-site', '/']])('does not let a %s page start a connection', async (site, place) => {
+    const response = await visitor.call(login, '/api/login', { headers: { 'sec-fetch-site': site } });
+    expect(response.headers.get('location')).toBe(place);
+    expect(visitor.jar.size).toBe(0);
+  });
+
+  it.each(['same-origin', 'none'])('starts a connection for %s', (site) => {
+    const response = login(visitor.request('/api/login', { headers: { 'sec-fetch-site': site } }));
+    expect(response.headers.get('location')).toContain('/oauth/authorize?');
+  });
+
   it('cleans the username', async () => {
     alterTokens((body) => ({ ...body, username: '<b>mock</b>\u202E_lifter\u0000' }));
     await visitor.signIn();
@@ -209,6 +220,15 @@ describe('refreshing', () => {
     await visitor.signIn();
     await visitor.call(workouts, '/api/workouts');
     expect(hevy.refreshes).toBe(0);
+  });
+
+  it('renews with five minutes left when the page opens, before it loads in parallel', async () => {
+    hevy.tokenSeconds = 290;
+    await visitor.signIn();
+    await visitor.call(workouts, '/api/workouts');
+    expect(hevy.refreshes).toBe(0);
+    await visitor.call(session, '/api/session');
+    expect(hevy.refreshes).toBe(1);
   });
 
   it('renews when Hevy ends an access token early', async () => {
@@ -345,7 +365,7 @@ describe('configuration', () => {
     const reply = await visitor.call(session, '/api/session');
     expect(reply.status).toBe(200);
     expect(await reply.json()).toEqual({ mode: 'signed-out', connectOpen: false });
-    expect(login().headers.get('location')).toBe('/?connect=closed');
+    expect(login(visitor.request('/api/login')).headers.get('location')).toBe('/?connect=closed');
     expect((await visitor.call(callback, '/api/callback?code=x')).headers.get('location')).toBe('/?connect=closed');
     expect((await visitor.call(workouts, '/api/workouts')).status).toBe(503);
   });
@@ -358,7 +378,7 @@ describe('configuration', () => {
     const reply = await visitor.call(session, '/api/session');
     expect(await reply.json()).toEqual({ mode: 'signed-out', connectOpen: false });
     expect(visitor.jar.size).toBe(0);
-    expect(login().headers.get('location')).toBe('/?connect=closed');
+    expect(login(visitor.request('/api/login')).headers.get('location')).toBe('/?connect=closed');
   });
 
   it('ignores Hevy address overrides in production', () => {
@@ -384,6 +404,18 @@ describe('configuration', () => {
     }
     vi.stubEnv('VERCEL_ENV', 'development');
     expect(readConfig()).not.toBeNull();
+    Object.assign(LEGAL, before);
+  });
+
+  it('stays closed, and ignores address overrides, on a host that does not say it is deployed', () => {
+    vi.stubEnv('VERCEL_ENV', undefined);
+    expect(readConfig()).not.toBeNull();
+    vi.stubEnv('APP_URL', 'https://site.example');
+    const before = structuredClone(LEGAL);
+    Object.assign(LEGAL, { operator: 'A person', contact: null, trainingOff: true, basis: { ...LEGAL.basis, confirmed: true } });
+    expect(readConfig()).toBeNull();
+    Object.assign(LEGAL, { contact: 'a@b.test' });
+    expect(readConfig()).toMatchObject({ hevyWeb: 'https://hevy.com', hevyApi: 'https://api.hevyapp.com' });
     Object.assign(LEGAL, before);
   });
 
