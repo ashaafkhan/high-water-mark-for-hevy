@@ -5,9 +5,9 @@ import { engine } from '../engine';
 import type { Corner, Lift, Workout } from '../types';
 import { legend } from './describe';
 import { dateText } from './format';
-import { buildChart, frameAt } from './frame';
-import { cellOfCorner, centreOf, makeLayout, xOf, yOf } from './geometry';
-import { boxesAlong, clearParts, paint } from './paint';
+import { buildChart, endsOf, frameAt, tidelines } from './frame';
+import { cellOfCorner, centreOf, makeLayout, stairPoints, xOf, yOf } from './geometry';
+import { boxesAlong, clearParts, paint, type WordSpots } from './paint';
 import type { Theme } from './theme';
 
 const coast = engine.buildCoast(JSON.parse(readFileSync('public/sample.json', 'utf8')) as Workout[]);
@@ -22,7 +22,7 @@ theme.waters = ['water'];
 
 interface Call { op: string; args: unknown[]; fill: string; stroke: string; width: number; path: [number, number][] }
 
-function draw(subject: Lift, t: number, selected: Corner | null, width = 390, height = 460) {
+function draw(subject: Lift, t: number, selected: Corner | null, width = 390, height = 460, retired = false, words?: WordSpots) {
   const calls: Call[] = [];
   const state: Record<string, unknown> = { fillStyle: '', strokeStyle: '', lineWidth: 1 };
   let path: [number, number][] = [];
@@ -37,10 +37,10 @@ function draw(subject: Lift, t: number, selected: Corner | null, width = 390, he
     set: (_, key: string, value) => { state[key] = value; return true; },
   });
   const chart = buildChart(subject, engine);
-  const frame = frameAt(chart, engine, t);
+  const frame = frameAt(chart, engine, t, retired);
   const layout = makeLayout(width, height, chart.grid, false);
   const options = { units: 'kg' as const, t, showMarks: true, showTidelines: true, selected, compact: false, reducedMotion: true };
-  paint(ctx as unknown as CanvasRenderingContext2D, { chart, frame, layout, options, engine, theme, crosshair: null, ratio: 1 });
+  paint(ctx as unknown as CanvasRenderingContext2D, { chart, frame, layout, options, engine, theme, crosshair: null, ratio: 1, words });
   return { calls, layout, chart, frame };
 }
 
@@ -109,6 +109,99 @@ describe('the date of a picked spot', () => {
     const flat = calls.filter(c => c.op === 'rect').map(c => c.args as number[]);
     expect(flat.some(([x, y, , h]) => Math.abs(x! - xOf(layout, col)) < 1 && Math.abs(y! - yOf(layout, row + 1)) < 0.01 && Math.abs(h! - layout.ch) < 0.01)).toBe(true);
     for (const [a, b] of tagLines(calls)) expect(Math.hypot(a![0] - b![0], a![1] - b![1])).toBeGreaterThanOrEqual(6);
+  });
+});
+
+type Rect = { x: number; y: number; w: number; h: number };
+const meet = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Dates written on dashed lines. They are drawn at the origin of a moved and perhaps turned canvas. */
+function yearLabels(calls: Call[]) {
+  return calls.flatMap((c, i) => {
+    if (c.op !== 'strokeText') return [];
+    const turned = calls[i - 1]!.op === 'rotate';
+    const [x, y] = calls[i - (turned ? 2 : 1)]!.args as [number, number];
+    const w = String(c.args[0]).length * 5.5;
+    return [{ text: String(c.args[0]), x, turned, box: turned ? { x: x - 6, y: y - w, w: 12, h: w } : { x, y: y - 6, w, h: 12 } }];
+  });
+}
+const SIZES = [[390, 360], [360, 200], [1280, 560]] as const;
+
+describe('the names of the grounds', () => {
+  const NAMES = ['lately', 'before', 'retired'];
+  const written = (calls: Call[]) => calls.filter(c => c.op === 'fillText' && NAMES.includes(String(c.args[0]))).map(c => {
+    const w = String(c.args[0]).length * 5.5;
+    return { name: String(c.args[0]), box: { x: Number(c.args[1]) - w / 2, y: Number(c.args[2]) - 6, w, h: 12 } };
+  });
+
+  it('stand on their own colour, and touch no count, line, date or pick', () => {
+    const seen = { lately: 0, before: 0, retired: 0 } as Record<string, number>;
+    for (const [width, height] of SIZES) for (const subject of coast.lifts.slice(0, 20)) for (const pick of [null, { kg: subject.weights[0]!, reps: 2 }, { kg: subject.weights[1]!, reps: 8 }]) for (const retired of [false, true]) {
+      const t = subject.lastT + (retired ? 61 * 86_400_000 : 0);
+      const { calls, layout, chart, frame } = draw(subject, t, pick, width, height, retired);
+      const lines = tidelines(chart, frame).flatMap(line => stairPoints(layout, line.heights).slice(1).map(([x, y], i) => {
+        const [px, py] = stairPoints(layout, line.heights)[i]!;
+        return { x: Math.min(x, px), y: Math.min(y, py), w: Math.abs(x - px), h: Math.abs(y - py) };
+      }));
+      const texts = calls.filter(c => c.op === 'fillText' && !NAMES.includes(String(c.args[0])) && Number(c.args[1]) > layout.plot.x && Number(c.args[2]) < layout.plot.y + layout.plot.h)
+        .map(c => ({ x: Number(c.args[1]) - 2, y: Number(c.args[2]) - 4, w: 4, h: 8 }));
+      const dots = calls.filter(c => c.op === 'arc').map(c => { const [x, y, r] = c.args as [number, number, number]; return { x: x - r, y: y - r, w: r * 2, h: r * 2 }; });
+      for (const { name, box } of written(calls)) {
+        seen[name]!++;
+        expect(['retired'].includes(name)).toBe(frame.retired);
+        for (const x of [box.x, box.x + box.w]) for (const y of [box.y, box.y + box.h]) {
+          const col = Math.floor((x - xOf(layout, 0)) / layout.cw);
+          const row = Math.floor((yOf(layout, 0) - y) / layout.ch);
+          const wet = row < frame.tideHeights[col]!;
+          expect(row >= 0 && row < frame.edgeHeights[col]!).toBe(true);
+          expect(wet).toBe(name === 'lately');
+          if (name === 'lately' && frame.before) expect(row).toBeLessThan(frame.before[col]!);
+        }
+        for (const other of [...lines, ...texts, ...dots, ...yearLabels(calls).map(l => l.box)]) expect(meet(other, box), `${subject.title} ${name} ${width}`).toBe(false);
+      }
+    }
+    expect(seen.lately).toBeGreaterThan(40);
+    expect(seen.before).toBeGreaterThan(40);
+    expect(seen.retired).toBeGreaterThan(40);
+  });
+
+  it('do not hop while a replay runs, and move only when they have to', () => {
+    const words: WordSpots = new Map();
+    let moves = 0;
+    let days = 0;
+    let last = '';
+    for (let t = pulldown.firstT; t < pulldown.lastT; t += 86_400_000) {
+      const { calls } = draw(pulldown, t, null, 390, 360, false, words);
+      const spot = written(calls).find(w => w.name === 'before');
+      if (!spot) continue;
+      const now = `${spot.box.x}/${spot.box.y}`;
+      if (last && now !== last) moves++;
+      last = now;
+      days++;
+    }
+    expect(days).toBeGreaterThan(300);
+    expect(moves).toBeLessThan(days / 10);
+  });
+});
+
+describe('the dates on the dashed lines', () => {
+  it('never share one stretch, end to end, as if they were a range', () => {
+    let labels = 0;
+    let joined = 0;
+    for (const [width, height] of SIZES) for (const subject of coast.lifts) for (const t of [subject.lastT, ...subject.events.slice(-4).map(e => e.t)]) {
+      const found = yearLabels(draw(subject, t, null, width, height).calls);
+      labels += found.length;
+      joined += found.filter(l => /and/.test(l.text)).length;
+      found.forEach((a, i) => found.slice(i + 1).forEach(b => {
+        expect(meet(a.box, b.box)).toBe(false);
+        if (a.turned && b.turned) expect(Math.abs(a.x - b.x), `${subject.title}: ${a.text}, ${b.text}`).toBeGreaterThanOrEqual(14);
+      }));
+    }
+    expect(labels).toBeGreaterThan(100);
+    expect(joined).toBeGreaterThan(0);
+  });
+  it('name years without a dash', () => {
+    expect([[2025], [2024, 2025], [2022, 2023, 2024], [2021, 2023, 2024]].map(endsOf)).toEqual(['End of 2025', 'Ends of 2024 and 2025', 'Ends of 2022 to 2024', 'Ends of 2021, 2023 and 2024']);
   });
 });
 

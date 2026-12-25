@@ -18,7 +18,16 @@ export interface Chart {
   yearEnds: Tideline[];
 }
 
-export interface Tideline { label: string; t: number; heights: number[] }
+/** Where the mark stood when one or more years ended. */
+export interface Tideline { label: string; years: number[]; t: number; heights: number[] }
+
+/** "End of 2025", "Ends of 2024 and 2025", "Ends of 2022 to 2025". Never a dash, which would read as one long year. */
+export function endsOf(years: readonly number[]): string {
+  const [first, last] = [years[0]!, years.at(-1)!];
+  if (years.length === 1) return `End of ${first}`;
+  if (years.length > 2 && last - first === years.length - 1) return `Ends of ${first} to ${last}`;
+  return `Ends of ${years.slice(0, -1).join(', ')} and ${last}`;
+}
 
 export interface Frame {
   t: number; windowDays: number;
@@ -57,7 +66,7 @@ export function buildChart(lift: Lift, engine: Engine): Chart {
     const last = new Date(lift.lastT).getFullYear();
     for (let year = new Date(lift.firstT).getFullYear(); year <= last; year++) {
       const t = new Date(year + 1, 0, 1).getTime() - 1;
-      yearEnds.push({ label: String(year), t, heights: heights(grid, engine.edgeAt(lift, t)) });
+      yearEnds.push({ label: endsOf([year]), years: [year], t, heights: heights(grid, engine.edgeAt(lift, t)) });
     }
   }
   return { lift, grid, col: lift.marks.map(m => colOf(grid, m.kg)), row: lift.marks.map(m => rowOf(grid, m.reps)), dayStart, daysBefore, yearEnds };
@@ -65,16 +74,27 @@ export function buildChart(lift: Lift, engine: Engine): Chart {
 
 const same = (a: readonly number[], b: readonly number[]) => a.every((v, i) => v === b[i]);
 
-/** Year-end lines that had passed by the frame's time and still differ from today's edge. Equal years share one line. At most three. */
-export function tidelines(chart: Chart, frame: Frame): Tideline[] {
+/** The first year with a line of its own when older ones are left out, or else null. */
+export function linesSince(chart: Chart, frame: Frame): number | null {
+  const all = yearLines(chart, frame);
+  return all.length > MOST_LINES ? all.at(-MOST_LINES)!.years[0]! : null;
+}
+
+const MOST_LINES = 3;
+export const tidelines = (chart: Chart, frame: Frame): Tideline[] => yearLines(chart, frame).slice(-MOST_LINES);
+
+/** Year-end lines that had passed by the frame's time and still differ from today's edge. Equal years share one line. */
+function yearLines(chart: Chart, frame: Frame): Tideline[] {
   const lines: Tideline[] = [];
   for (const line of chart.yearEnds) {
     if (line.t >= frame.t || same(line.heights, frame.edgeHeights)) continue;
     const previous = lines.at(-1);
-    if (previous && same(previous.heights, line.heights)) lines[lines.length - 1] = { ...line, label: `${previous.label.slice(0, 4)}–${line.label}` };
-    else lines.push(line);
+    if (previous && same(previous.heights, line.heights)) {
+      const years = [...previous.years, ...line.years];
+      lines[lines.length - 1] = { ...line, years, label: endsOf(years) };
+    } else lines.push(line);
   }
-  return lines.slice(-3).map(line => ({ ...line, label: `End of ${line.label}` }));
+  return lines;
 }
 
 /** `mayBeRetired` is the app's verdict on the lift; the map still only mutes it 60 days after the last set done by `t`. */
