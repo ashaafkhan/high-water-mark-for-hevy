@@ -1,15 +1,16 @@
 import { engine } from '../adapters/engine';
 import { insights } from '../adapters/insights';
 import type { Book } from '../book';
-import { createChart, legendOf, shortKeyOf, updateLegend, updateShortKey, type Scene } from '../chart';
+import { createChart, fullestKey, keepRoom, legendOf, shortKeyOf, updateLegend, updateShortKey, type Scene } from '../chart';
 import type { Context, View } from '../context';
 import { button, h, name, swap } from '../dom';
 import { count, date, dayOf, plural, weight } from '../format';
-import { awayCaption, heading, hideSet, steppers, typoNote, undoNote } from '../parts';
+import { awayCaption, heading, hiddenNote, hideSet, howToRead, steppers, typoNote, undoNote } from '../parts';
 import { openPicker } from '../picker';
 import { posterButton } from '../poster-button';
+import { createSummary } from '../summary';
 import { createTimeline, momentOf } from '../timeline';
-import { justPast, liftNow, share, spotNote, stateWords, windowWords } from '../words';
+import { justPast, liftNow, momentWords, spotNote, stateWords, windowWords } from '../words';
 import type { Corner } from '../../types';
 import { allHiddenView, emptyView, missingView } from './states';
 
@@ -97,26 +98,12 @@ export function liftView(ctx: Context, book: Book): View {
     h('p', { class: 'soft' }, steps.length > 0 ? 'Never done yet. Each is one rep more than the most so far at that weight or heavier, the ones closest to the latest sets first.' : 'The latest sets were well inside the mark.'),
     steps.length > 0 && h('ul', {}, steps.map(({ spot, title, fact }) => h('li', {}, button([h('strong', {}, title), h('span', {}, fact)], () => pick(spot))))));
 
+  const summary = createSummary(book, lift, units);
   const key = shortKeyOf(book, scene(book.now), chart.counts);
   const notes = legendOf(book, scene(book.now), chart.counts);
   const drawKeys = (t: number) => { updateShortKey(key, book, scene(t), chart.counts); updateLegend(notes, book, scene(t), chart.counts); };
-  /** Room for the fullest key, so that on a wide screen the map above it keeps its height in a replay. */
-  function reserveKey() {
-    const now = [...key.childNodes];
-    key.style.removeProperty('--key-room');
-    swap(key, [...shortKeyOf(book, { ...scene(book.now), dated: true }, chart.counts, true).childNodes]);
-    const room = key.offsetHeight;
-    swap(key, now);
-    key.style.setProperty('--key-room', `${room}px`);
-  }
-  let keyWidth = 0;
-  new ResizeObserver(() => {
-    if (key.clientWidth === keyWidth) return;
-    keyWidth = key.clientWidth;
-    reserveKey();
-  }).observe(key);
-  void document.fonts?.ready.then(reserveKey);
-  const windowNote = h('p', { class: 'soft' });
+  const reserveKey = keepRoom(key, () => fullestKey(book, scene(book.now), chart.counts));
+  const windowNote = h('p');
   let driven = false;
   let shown = '';
   function draw(t: number, resting: boolean) {
@@ -128,6 +115,7 @@ export function liftView(ctx: Context, book: Book): View {
     if (resting || changes !== shown) {
       shown = changes;
       swap(state, stateWords(now, lift!, t, book.now, units).map(line => h('p', {}, line)));
+      summary.show(t, now);
       drawSpot(t);
       drawKeys(t);
       windowNote.textContent = now.lastDone === null ? '' : windowWords(now);
@@ -141,12 +129,7 @@ export function liftView(ctx: Context, book: Book): View {
     }
     const away = awayCaption(book, t);
     if (away) return away;
-    const caption = now.lastDone === null ? 'Not logged yet'
-      : now.state === 'retired' ? 'Retired by this date'
-      : now.covered === 0 ? `Not done in the last ${now.window} days`
-      : dayOf(t) >= dayOf(book.now) ? `High-water mark last moved ${date(lift!.events.at(-1)!.t)}`
-      : `${share(now.covered, now.reached)} combination${now.reached === 1 ? '' : 's'} matched lately`;
-    return { caption: caption[0]!.toUpperCase() + caption.slice(1), away: false };
+    return { caption: momentWords(lift!, now, t, book.now), away: false };
   }
 
   const timeline = book.hasTimeline ? createTimeline({
@@ -177,18 +160,21 @@ export function liftView(ctx: Context, book: Book): View {
     title: book.sample ? lift.title : 'One lift',
     lift,
     main: [h('div', { class: 'one' },
-      h('div', { class: 'one-head' },
-        title, wholeName,
-        book.coast.lifts.length > 1 && button('Change lift', () => openPicker(book, lift), { class: 'link change' })),
-      h('div', { class: 'one-map' }, chart.canvas, key),
+      h('div', { class: 'one-top' },
+        h('div', { class: 'one-head' },
+          title, book.coast.lifts.length > 1 && button('Change lift', () => openPicker(book, lift), { class: 'link change' })),
+        wholeName),
+      h('div', { class: 'one-map' }, summary.el, chart.canvas, key),
       h('div', { class: 'one-side' },
         look,
         undoNote(ctx, book),
+        hiddenNote(book, lift),
         book.suspects(lift).map(m => typoNote(ctx, book, lift.title, m)),
         past,
         state,
         posterButton(ctx, book, lift, moment)),
       h('div', { class: 'one-below' },
+        howToRead(book, { window: windowNote, notes, timeline: timeline !== null }),
         timeline && gaps.length > 0 && h('section', { class: 'breaks' },
           h('h2', {}, 'Breaks in training'),
           h('p', { class: 'soft' }, 'Every gap of 14 days or more between two sessions, whatever was in them. Pick one to watch it.'),
@@ -198,7 +184,6 @@ export function liftView(ctx: Context, book: Book): View {
               timeline.playBreak(b);
               chart.canvas.scrollIntoView({ block: 'nearest' });
             }))))),
-        h('details', { class: 'fold' }, h('summary', {}, 'More about the map'), notes, windowNote),
         table),
     )],
     strip: timeline?.el,

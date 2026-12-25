@@ -1,16 +1,16 @@
-import { engine } from '../adapters/engine';
 import { insights } from '../adapters/insights';
 import type { Book } from '../book';
-import { shortKey, SmallMaps, type KeyColour } from '../chart';
+import { keepRoom, shortKey, SmallMaps, type KeyItem } from '../chart';
 import { createCoastline } from '../coastline';
 import type { Context, View } from '../context';
 import { button, h, name, swap } from '../dom';
 import { date, dayOf, endOfDay, isoDay, list, plural, setText } from '../format';
-import { awayCaption, heading, liftHref, notMapped } from '../parts';
+import { groundStory, groundWords } from '../ground';
+import { awayCaption, groundLine, heading, latestGround, liftHref, notMapped } from '../parts';
 import { openPicker } from '../picker';
 import { posterButton } from '../poster-button';
 import { createTimeline } from '../timeline';
-import { breakAt, captionWords, coastCaption, coastWords, groundTaken, heaviestWords, leadLift, liftNow, tileWords } from '../words';
+import { breakAt, breakWords, captionWords, coastCaption, coastRule, coastWindow, coastWords, groundTaken, heaviestWords, isLevel, levelWords, liftNow, tileWords } from '../words';
 import type { Lift } from '../../types';
 import { emptyView, unmappableView } from './states';
 
@@ -29,14 +29,32 @@ function groupsOf(book: Book): { id: string; title: string; text: string; lifts:
   ].filter(g => g.lifts.length > 0);
 }
 
-/** The latest new ground, if the lift that took it is in the picture. The same set that leads that session's page. */
-function latestGround(book: Book, drawn: Lift[]) {
-  const id = insights.latestNewGround(book.workouts, book.coast);
-  const report = id && engine.sessionReport(book.coast, book.workouts, id);
-  const lead = report && insights.lead(report, book.coast);
-  const lift = lead && lead.kind === 'new-ground' ? leadLift(lead, book.coast) : null;
-  return lead && lead.kind === 'new-ground' && lift && drawn.includes(lift) ? { lift, set: lead.set } : null;
+/** What a chart of the heaviest weight alone would not show. Null when there is too little to tell. */
+function storyOf(book: Book): HTMLElement | null {
+  const story = groundStory(book);
+  const words = groundWords(story);
+  if (!words || !story.latest) return null;
+  return h('section', { class: 'story' },
+    h('h2', {}, 'What a heaviest-weight chart misses'),
+    h('p', {}, words, ' Latest example: ', h('a', { href: book.sessionHref(story.latest) }, date(Date.parse(book.workout(story.latest)!.start))), '.'));
 }
+
+/** What the colours and signs of the coastline mean, at one moment. `lately` is empty when nothing is blue. The first two are all it takes to start. */
+interface CoastKey { lately: string; shore: boolean; retired: boolean; ground: boolean; sets: boolean }
+const keyOf = (items: (KeyItem | '' | false)[]) => shortKey(items.filter((item): item is KeyItem => Boolean(item)));
+function coastKeys({ lately, shore, retired, ground, sets }: CoastKey): [HTMLElement, HTMLElement] {
+  return [keyOf([
+    sets && { kind: 'line', colour: 'ink', text: 'Best so far' },
+    lately && { kind: 'fill', colour: 'water', text: lately },
+  ]), keyOf([
+    shore && { kind: 'fill', colour: 'shore', text: 'Before, not lately' },
+    { kind: 'fill', colour: 'land', text: 'Never done' },
+    retired && { kind: 'fill', colour: 'retired', text: 'Retired' },
+    ground && { kind: 'fill', colour: 'accent', text: 'New ground, last time' },
+    sets && { kind: 'dot', colour: 'ink', text: 'A logged set' },
+  ])];
+}
+const FULLEST: CoastKey = { lately: coastWindow([14, 28]), shore: true, retired: true, ground: true, sets: true };
 
 export function liftsView(ctx: Context, book: Book): View {
   const { lifts } = book.coast;
@@ -45,8 +63,9 @@ export function liftsView(ctx: Context, book: Book): View {
   const { units } = ctx.prefs;
 
   const title = heading();
-  const lately = h('p', { class: 'lately' });
-  const words = h('div', { class: 'head-words' }, title, lately);
+  const latest = h('p', { class: 'latest' });
+  const level = h('p', { class: 'level' });
+  const words = h('div', { class: 'head-words' }, title, level, latest);
   const small = new SmallMaps(book, units, book.now);
   const tiles: { lift: Lift; fact: HTMLElement; heaviest: HTMLElement; ground: HTMLElement; words: HTMLElement; link: HTMLAnchorElement }[] = [];
 
@@ -63,9 +82,12 @@ export function liftsView(ctx: Context, book: Book): View {
   const groups = groupsOf(book);
   const inUse = groups.filter(g => g.id !== 'retired').flatMap(g => g.lifts);
   const most = matchMedia('(max-width: 599px)').matches ? MOST_ON_PHONE : MOST_ON_COAST;
-  const along = (inUse.length > 0 ? inUse : lifts).slice(0, most);
+  /** The lifts the words are about. The picture may have room for only some of them. */
+  const told = inUse.length > 0 ? inUse : lifts;
+  const along = told.slice(0, most);
   const hrefAt = (lift: Lift, t: number) => liftHref(book, lift, dayOf(t) === dayOf(book.now) ? undefined : isoDay(t));
   const coast = createCoastline(book, along, units, hrefAt);
+  latest.before(h('p', { class: 'rule' }, coastRule(along.length, told.length)));
 
   const sections = groups.map(g => {
     const list = h('ul', {}, g.lifts.map(tile));
@@ -77,49 +99,44 @@ export function liftsView(ctx: Context, book: Book): View {
       folded ? h('details', { class: 'fold' }, h('summary', {}, `Show ${plural(g.lifts.length, 'retired lift')}`), list) : list);
   });
 
-  const key = shortKey([]);
+  const keys = [shortKey([]), shortKey([])] as const;
+  const rooms = keys.map((key, i) => keepRoom(key, () => coastKeys(FULLEST)[i]!));
   let keyed = '';
-  function keyItems(shore: boolean, water: boolean, ground: boolean, retired: boolean) {
-    const items: ([KeyColour, string] | false)[] = [
-      ['ink', 'Inside the line: every weight and rep count matched or beaten'], water && ['water', 'Matched lately'], shore && ['shore', 'Reached before, not lately'],
-      retired && ['retired', 'Retired'], ['land', 'Never done'], ground && ['accent', 'New ground, the last time that lift was done'],
-    ];
-    return [...shortKey(items.filter(i => i !== false).map(([colour, text]) => ({ colour, text }))).childNodes];
-  }
-  function drawKey(shore: boolean, water: boolean, ground: boolean, retired: boolean) {
-    const now = [shore, water, ground, retired].join();
+  function drawKey(state: CoastKey) {
+    const now = Object.values(state).join();
     if (now === keyed) return;
     keyed = now;
-    swap(key, keyItems(shore, water, ground, retired));
+    coastKeys(state).forEach((next, i) => swap(keys[i]!, [...next.childNodes]));
   }
 
-  const news = latestGround(book, along);
+  const story = storyOf(book);
+  const ground = latestGround(book);
+  const news = ground && told.includes(ground.lift) ? ground : null;
   const drawn = new Set(along);
-  /** The end of the timeline gets the news. Any other date gets a count of the lifts in the picture. */
-  function headline(t: number, count: string): (Node | string)[] {
-    return news && dayOf(t) === dayOf(book.now) ? ['Latest new ground: ', name(news.lift.title), `, ${setText(news.set, units)}${news.set.type === 'dropset' ? ', a drop set' : ''}.`] : [count];
+  const counted = new Set(told);
+  const only = told[0]!.title.trim() || 'Untitled';
+  /** The news at the end of the timeline, and in a break the last session. */
+  function latestWords(t: number, logged: number): (Node | string)[] {
+    if (news && dayOf(t) === dayOf(book.now)) return groundLine(news, units);
+    const last = logged > 0 && breakAt(book.breaks, t) ? book.lastSession(t) : null;
+    return last === null ? [] : [breakWords(last, along.length)];
+  }
+  /** The most room these texts take in one paragraph. */
+  function tallest(el: HTMLElement, texts: (Node | string)[][]): number {
+    const now = [...el.childNodes];
+    el.style.minHeight = '';
+    const heights = texts.map(text => { swap(el, text); return el.getBoundingClientRect().height; });
+    swap(el, now);
+    return Math.max(...heights);
   }
   /** Room for the longest words this page will show, so that the picture below never moves in a replay. */
   function reserve() {
-    const now = [title, lately].map(el => [...el.childNodes]);
-    words.style.minHeight = '';
-    const long = 'Lately means the last 14 to 28 days, depending on how often the lift is trained.';
-    const last = date(book.coast.lastT);
-    const heights = [headline(book.now, ''), `Last session ${last}. Every mark stands.`, `${along.length} of these ${along.length} lifts were done lately.`].map(text => {
-      swap(title, text);
-      lately.textContent = `${news && Array.isArray(text) ? `First done on ${last}. ` : ''}${long}`;
-      return words.offsetHeight;
-    });
-    swap(title, now[0]!);
-    swap(lately, now[1]!);
-    words.style.minHeight = `${Math.max(...heights)}px`;
-    // On narrow screens the key sits above the picture too, so it keeps the room of its fullest state.
-    const items = [...key.childNodes];
-    key.style.minHeight = '';
-    swap(key, keyItems(true, true, true, true));
-    const fullest = key.offsetHeight;
-    swap(key, items);
-    key.style.minHeight = `${fullest}px`;
+    const n = told.length;
+    const counts = [0, Math.max(0, n - 1), n].map(lately => ({ lifts: n, logged: n, lately, only }));
+    title.style.minHeight = `${tallest(title, [...counts, { lifts: n, logged: 0, lately: 0, only }].map(now => [coastWords(now)]))}px`;
+    level.style.minHeight = `${tallest(level, [0, Math.max(0, n - 1), n].map(level => [levelWords({ lifts: n, level, windows: [14, 28] })]))}px`;
+    latest.style.minHeight = `${tallest(latest, [latestWords(book.now, n), book.breaks.length > 0 ? [breakWords(book.coast.lastT, along.length)] : []])}px`;
+    for (const measure of rooms) measure();
   }
   let width = 0;
   const watcher = new ResizeObserver(() => {
@@ -139,11 +156,14 @@ export function liftsView(ctx: Context, book: Book): View {
     if (!resting && dayOf(t) === shownDay) return caption;
     shownDay = dayOf(t);
     let logged = 0;
-    let wet = 0;
+    let lately = 0;
+    let levels = 0;
     let retired = false;
     let shore = false;
     let ground = false;
+    /** Of every lift that is counted, and of those with any blue in the picture. */
     const windows: number[] = [];
+    const blue: number[] = [];
     for (const { lift, fact, heaviest, ground: taken, words, link } of tiles) {
       const text = captionWords(lift, t);
       if (fact.textContent !== text) fact.textContent = text;
@@ -155,26 +175,26 @@ export function liftsView(ctx: Context, book: Book): View {
       const news = fresh.length > 0 ? `New ground: ${list(fresh.map(c => setText(c, units)))}` : '';
       if (taken.textContent !== news) taken.textContent = news;
       if (resting) words.textContent = tileWords(lift, now, t, units);
-      if (now.lastDone === null || !drawn.has(lift)) continue;
+      if (now.lastDone === null || !counted.has(lift)) continue;
       logged++;
+      if (now.lately) { lately++; windows.push(now.window); }
+      if (isLevel(lift, now, t)) levels++;
+      if (!drawn.has(lift)) continue;
       if (now.state === 'retired') { retired = true; continue; }
       if (now.covered < now.reached) shore = true;
       if (now.covered > 0) {
-        wet++;
-        windows.push(now.window);
+        blue.push(now.window);
         if (fresh.length > 0) ground = true;
       }
     }
-    const away = breakAt(book.breaks, t) !== null;
-    const counted = coastWords({ drawn: along.length, logged, lately: wet, lastSession: book.lastSession(t), away, only: along[0]!.title.trim() || 'Untitled' });
-    const line = headline(t, counted);
-    const text = line.map(part => (typeof part === 'string' ? part : part.textContent)).join('');
-    if (title.textContent !== text) swap(title, line);
-    const [short, long] = [Math.min(...windows), Math.max(...windows)];
-    const taken = news && line.length > 1 ? `First done on ${date(news.set.t)}. ` : '';
-    lately.textContent = `${taken}${windows.length === 0 ? `As of ${date(t)}.` : `Lately means the last ${short === long ? long : `${short} to ${long}`} days${short === long ? '' : ', depending on how often the lift is trained'}.`}`;
-    drawKey(shore, wet > 0, ground, retired);
-    caption = awayCaption(book, t) ?? { caption: counted.replace(/\.$/, ''), away: false };
+    const headline = coastWords({ lifts: told.length, logged, lately, only });
+    if (title.textContent !== headline) title.textContent = headline;
+    level.textContent = levelWords({ lifts: told.length, level: levels, windows });
+    swap(latest, latestWords(t, logged));
+    // It counts the whole history, so it belongs to the end of the timeline only.
+    if (story) story.hidden = dayOf(t) < dayOf(book.now);
+    drawKey({ lately: blue.length > 0 ? coastWindow(blue) : '', shore, retired, ground, sets: logged > 0 });
+    caption = awayCaption(book, t) ?? { caption: `${plural(book.sessionsBy(t), 'session')} by this date`, away: false };
     return caption;
   }
 
@@ -187,10 +207,11 @@ export function liftsView(ctx: Context, book: Book): View {
     main: [
       h('div', { class: 'page-head' }, words),
       h('div', { class: 'coast-frame' },
-        key, coast.el,
+        keys[0], coast.el, keys[1],
         h('div', { class: 'coast-foot' },
           h('p', { class: 'soft' }, `${coastCaption(along.length, inUse.length, lifts.length - inUse.length, book.now)} Pick a stretch to open its lift, or choose it from the list below.`),
           lifts.length > 6 && button('Find a lift', () => openPicker(book, null), { class: 'btn' }))),
+      ...(story ? [story] : []),
       ...sections,
       h('div', { class: 'page-line' }, posterButton(ctx, book, null, () => timeline?.t ?? book.now)),
       ...[notMapped(book, book.notMapped)].filter(el => el !== null),

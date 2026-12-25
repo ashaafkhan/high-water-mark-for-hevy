@@ -16,12 +16,13 @@ const blankChart = () => svg('svg', { viewBox: '0 0 120 90', class: 'blank-chart
 
 const page = (title: string, text: (Node | string)[], actions: (Node | false)[], picture = true): View => ({
   title,
+  standIn: true,
   main: [h('div', { class: 'state-page' },
     h('div', {}, heading(title), text.map(t => (typeof t === 'string' ? h('p', {}, t) : t)), h('div', { class: 'row' }, actions)),
     picture && blankChart())],
 });
 
-const sampleLink = (label = 'Explore the sample') => h('a', { href: hrefOf({ page: 'session', sample: true }), class: 'btn' }, label);
+export const sampleLink = (label = 'Explore the sample') => h('a', { href: hrefOf({ page: 'session', sample: true }), class: 'btn' }, label);
 
 export function emptyView(ctx: Context): View {
   return page('No sessions in Hevy yet', [

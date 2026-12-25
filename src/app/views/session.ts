@@ -5,12 +5,12 @@ import { createChart, legendOf, shortKeyOf, SmallMaps, updateLegend, updateShort
 import type { Context, View } from '../context';
 import { h, name, swap } from '../dom';
 import { date, dayOf, isoDay, list, plural, setText } from '../format';
-import { heading, justPastLine, liftHref, notMapped, typoNote, undoNote } from '../parts';
+import { groundLine, heading, howToRead, justPastLine, latestGround, liftHref, notMapped, typoNote, undoNote } from '../parts';
 import { posterButton } from '../poster-button';
 import { hrefOf } from '../router';
-import { cornerOf, leadLift, leadWords, liftNow, matchedMarks, setsText, spotNote, unmappedIn, whyNothing } from '../words';
+import { cornerOf, leadLift, leadWords, liftNow, matchedMarks, setsText, spotNote, unmappedIn, whyNothing, windowWords } from '../words';
 import type { Corner, Lift, Mark, SessionLift, SessionReport } from '../../types';
-import { emptyView, missingView } from './states';
+import { emptyView, missingView, sampleLink } from './states';
 
 type Status = SessionLift['status'] | 'third-day';
 /** Each group says its sentence once, so no row has to repeat it. */
@@ -29,6 +29,13 @@ function entriesOf(book: Book, report: SessionReport): Entry[] {
     const lift = book.lift(line.key);
     return lift ? [{ lift, line, marks: lift.marks.filter(m => m.workoutId === report.workoutId) }] : [];
   });
+}
+
+/** On from a last session with nothing on a map: to the latest one that has, or to the sample when there is none. */
+function wayOn(book: Book): HTMLElement {
+  const mapped = new Set(book.coast.lifts.map(lift => lift.marks.at(-1)!.workoutId));
+  const id = book.sessions.find(session => mapped.has(session));
+  return id ? h('a', { href: book.sessionHref(id), class: 'btn' }, 'Open the latest session with a map') : sampleLink('See the sample');
 }
 
 export function sessionView(ctx: Context, book: Book): View {
@@ -62,21 +69,27 @@ export function sessionView(ctx: Context, book: Book): View {
   const latest = book.workout(book.sessions[0]!)!;
   const daysAgo = dayOf(Date.now()) - dayOf(report.t);
   /** For a session of today or yesterday the key can say "the last 14 days". */
-  const dated = book.sample || daysAgo > 1;
+  const when = book.sample || daysAgo > 1 ? 'dated' : 'recent';
   const isSampleOpening = book.sample && id === opening && at > 0;
+
+  /** Only the visitor's last session leads on. An older one, opened by its address, is what was asked for. */
+  const isOwnLast = !book.sample && at === 0;
+  const ground = isOwnLast && lead.kind !== 'new-ground' ? latestGround(book) : null;
 
   const text = h('div', { class: 'lead-text' },
     h('p', { class: 'kicker', title: workout.title }, date(report.t), ' ', h('span', { class: 'soft' }, name(workout.title))),
+    isSampleOpening && h('p', { class: 'why-this' }, 'The sample opens on its latest session with new ground.'),
     heading(words.lift !== null && [h('span', { class: 'h1-lift' }, name(words.lift)), h('span', { class: 'vh' }, ': ')], words.headline),
-    h('div', { class: 'lead-lines' }, detail.map(line => [h('p', { class: 'lead-line' }, line), ' '])));
+    h('div', { class: 'lead-lines' }, detail.map(line => [h('p', { class: 'lead-line' }, line), ' '])),
+    isOwnLast && lead.kind === 'nothing-mapped' && h('p', { class: 'way-on' }, wayOn(book)));
   const more = h('div', { class: 'lead-more' },
     book.sessions.length > 1 && h('nav', { class: 'before-after', 'aria-label': 'Sessions' },
       step('Session before', at + 1),
       (at !== 1 || !isSampleOpening) && step('Session after', at - 1),
       (at > 1 || isSampleOpening) && h('a', { href: book.sessionHref(latest.id) }, `Latest session, ${date(Date.parse(latest.start))}`)),
     leading && 'set' in lead && posterButton(ctx, book, leading.lift, report.t, { workoutId: id, set: lead.set }),
-    leading && justPastLine(book, leading.lift, units),
-    isSampleOpening && h('p', { class: 'soft' }, 'The sample opens on its most recent session that took new ground.'));
+    ground && h('p', {}, h('a', { href: book.sessionHref(ground.id), class: 'latest-ground' }, groundLine(ground, units))),
+    leading && justPastLine(book, leading.lift, units));
 
   let figure: HTMLElement | null = null;
   let draw = () => {};
@@ -96,7 +109,7 @@ export function sessionView(ctx: Context, book: Book): View {
       swap(reading, found ? [h('strong', {}, `${found.title}. `), found.lines[0]] : today());
       swap(note, found ? found.lines.slice(1).join(' ') : hint());
     });
-    const scene = () => ({ lift, t: report.t, units, selected, dated });
+    const scene = () => ({ lift, t: report.t, units, selected, session: when } as const);
     const key = shortKeyOf(book, scene(), chart.counts);
     const legend = legendOf(book, scene(), chart.counts);
     const drawKeys = () => { updateShortKey(key, book, scene(), chart.counts); updateLegend(legend, book, scene(), chart.counts); };
@@ -106,7 +119,7 @@ export function sessionView(ctx: Context, book: Book): View {
     figure = h('figure', { class: 'lead-figure' },
       h('figcaption', {}, reading, h('a', { href: liftHref(book, lift, on), class: 'figure-link' }, 'Open this lift')),
       chart.canvas, key, note,
-      h('details', { class: 'key-fold', 'data-keep': 'key' }, h('summary', {}, 'More about the map'), legend));
+      howToRead(book, { window: h('p', {}, windowWords(liftNow(lift, book.coast, report.t))), notes: legend, timeline: false }));
   }
 
   /** The set or the old mark worth naming in this row, and only what is true of it. */
@@ -126,7 +139,7 @@ export function sessionView(ctx: Context, book: Book): View {
         h('span', { class: value ? 'log-fact' : 'log-fact none' }, value && h('span', { class: 'log-label' }, `${fact}: `), value)),
       h('div', { class: 'log-open' }, small.add(lift),
         h('div', {},
-          h('p', {}, `Training day ${liftNow(lift, book.coast, report.t).days} on this lift. The first was ${date(lift.firstT)}.`),
+          h('p', {}, `Training day ${liftNow(lift, book.coast, report.t).days}${book.unweighted(lift) ? ' with weight' : ''} on this lift. The first was ${date(lift.firstT)}.`),
           justPastLine(book, lift, units),
           suspects.map(m => typoNote(ctx, book, lift.title, m)),
           h('p', {}, h('a', { href: liftHref(book, lift, on), class: 'link' }, 'Open this map'))))));

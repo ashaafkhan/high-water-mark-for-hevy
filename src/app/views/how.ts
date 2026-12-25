@@ -1,24 +1,8 @@
 import type { Context, View } from '../context';
-import { h, svg, type Child } from '../dom';
+import { diagram, oneSet } from '../diagram';
+import { h, type Child } from '../dom';
 import { heading } from '../parts';
 import { hrefOf } from '../router';
-
-const X = (column: number) => 14 + column * 21;
-const Y = (rep: number) => 118 - rep * 13;
-
-/** Invented sets, drawn by hand to teach the rule. Heights are reps in each of five columns. */
-function diagram(label: string, sets: [number, number][], reached: number[], tide: number[]): SVGElement {
-  const stair = (heights: number[]) => `M${X(0)} ${Y(heights[0]!)}${heights.filter(r => r > 0).map((r, i) => `V${Y(r)}H${X(i + 1)}`).join('')}V${Y(0)}`;
-  const filled = (heights: number[]) => `${stair(heights)}H${X(0)}Z`;
-  return svg('svg', { viewBox: '0 0 132 132', class: 'diagram', role: 'img', 'aria-label': label },
-    svg('path', { class: 'dg-land', d: `M${X(0)} ${Y(8)}H${X(5)}V${Y(0)}H${X(0)}Z` }),
-    svg('path', { class: 'dg-shore', d: filled(reached) }),
-    tide.some(r => r > 0) && svg('path', { class: 'dg-tide', d: filled(tide) }),
-    svg('path', { class: 'dg-mark', d: stair(reached) }),
-    sets.map(([column, reps]) => svg('circle', { class: 'dg-set', cx: X(column) + 10.5, cy: Y(reps) + 6.5, r: 3.6 })),
-    svg('path', { class: 'dg-frame', d: `M${X(0)} ${Y(8)}V${Y(0)}H${X(5)}` }),
-    svg('path', { class: 'dg-bar', d: `M${X(0)} 121H${X(1)}M${X(2)} 121H${X(3)}M${X(4)} 121H${X(5)}` }));
-}
 
 const step = (picture: SVGElement, title: string, text: string) => h('li', {}, picture, h('h2', {}, title), h('p', {}, text));
 const part = (title: string, ...body: Child[]) => h('section', {}, h('h2', {}, title), body);
@@ -32,27 +16,33 @@ export function howView(ctx: Context): View {
       heading('How it works'),
       h('p', { class: 'lede' }, 'One rule draws every map. If you lifted a weight for some reps, you have also shown you can do less weight, or fewer reps, or both.'),
       h('ol', { class: 'diagrams' },
-        step(diagram('One set reaches every lighter weight and lower rep count.', [[2, 5]], [5, 5, 5, 0, 0], [0]), 'One set', 'Weight runs across, reps run up. A set reaches its own spot and everything below and to the left of it.'),
+        step(oneSet(), 'One set', 'Weight runs across, reps run up. A set reaches its own spot and everything below and to the left of it.'),
         step(diagram('Several sets together make a staircase.', [[0, 8], [2, 5], [4, 2], [1, 4]], [8, 5, 5, 2, 2], [0]), 'All sets', 'Together the sets make a staircase. Its edge is the high-water mark. It moves out when a set lands past it, and never back.'),
         step(diagram('Recent sets cover part of the reached ground in blue.', [[2, 5], [0, 8], [4, 2], [1, 4], [3, 2]], [8, 5, 5, 2, 2], [4, 4, 2, 2, 0]), 'Recent sets', 'The tide is the same rule with recent sets only. It goes out in a break and comes back with training.')),
       h('div', { class: 'parts' },
       part('Three kinds of ground',
         h('dl', { class: 'terms' },
-          h('div', {}, h('dt', { class: 'term-tide' }, 'Blue water'), h('dd', {}, 'Matched or beaten lately, by the rule below. This is the tide.')),
-          h('div', {}, h('dt', { class: 'term-shore' }, 'Green foreshore'), h('dd', {}, 'Reached before, not lately. The log does not say whether you could still do it.')),
-          h('div', {}, h('dt', { class: 'term-land' }, 'Buff land'), h('dd', {}, 'Never done. That is a fact about the log, not a suggestion.'))),
-        p('Magenta means new ground, and nothing else.')),
+          h('div', {}, h('dt', { class: 'term-tide' }, 'Lately (blue)'), h('dd', {}, 'Matched or beaten lately, by the rule below. This is the tide.')),
+          h('div', {}, h('dt', { class: 'term-shore' }, 'Before (green)'), h('dd', {}, 'Reached before, not lately. The log does not say whether you could still do it.')),
+          h('div', {}, h('dt', { class: 'term-land' }, 'Never done (open ground)'), h('dd', {}, 'No set has matched it yet. That is a fact about the log, not a suggestion.'))),
+        p('Dark red, pink on the night chart, means new ground and nothing else.')),
+      part('Signs on the map',
+        p('A number is how many sets were logged at that weight and rep count. Where columns are narrow it is a dot, larger for more sets.'),
+        p('A line under a number, or a ring around a dot, marks the latest day that lift was done with a weight.'),
+        p('A dashed line is where the high-water mark stood at the end of a year. Up to three are drawn, and only where they differ from the line of today.'),
+        p('A date beside the thick line is the day that corner was set.')),
       part('How far back the tide looks',
         p('Each lift has its own window: twice the usual number of days between its sessions, never under 14 and never over 28. Usual means the median, so one long break does not stretch it. Until a second training day there is no gap to go by, and the window is 28 days. The page of each lift states its window.')),
       part('New ground',
         p('A set is new ground when no earlier set matched or beat both its weight and its reps. The app calls it only after a lift was trained on 3 earlier days, because at the start almost every set would count.'),
+        p('Many lifters call this a rep PR. The app is stricter at the start: it waits until a lift was trained on 3 earlier days.'),
         p('"Equalled", in the list of a session, means as many reps as had ever been done at that weight or heavier. "Old best matched or beaten" means one of the harder sets that day matched or beat a set that was on the edge of the map when it was done, on the date shown.')),
       part('Just past the mark',
         p('The page of each lift lists a few combinations that were never done. Each is one rep more than the most so far at that weight or heavier, and lies within one weight step and three reps of a set from the last three training days, the closest first. When those sets were well inside the mark, the list is empty. They are facts about the log. Whether to try them is not something the app can know.')),
       part('All lifts as one coast',
-        p('The lifts in use lie side by side along the water. The bar in the middle has one block for each weight, lightest on the left, and reps count outwards from it on both sides. The picture keeps the lifts in use at the end of the timeline when the date is moved back. A sum over several lifts would mean little, so there is none.')),
+        p('The lifts in use lie side by side along the water. The bar in the middle has one block for each weight, lightest on the left, and reps count outwards from it on both sides. The picture keeps the lifts in use at the end of the timeline when the date is moved back. The timeline under All lifts adds up the combinations of every lift, retired ones included. Use it to see breaks and returns, not to compare strength.')),
       part('Resting and retired',
-        p('A lift is resting when its tide has run out. It is retired when it was not done for 60 days or more while you kept training. For that count, any single gap in training adds 14 days at most, so a holiday does not retire a lift.')),
+        p('A lift is resting when its tide has run out. It is retired when it was not done for 60 days or more, with a weight or without, while you kept training. For that count, any single gap in training adds 14 days at most, so a holiday does not retire a lift.')),
       part('Breaks',
         p('A break is 14 days or more between two sessions, whatever was in them. Days are counted from the last session before to the first one after.')),
       part('Which sets count',
