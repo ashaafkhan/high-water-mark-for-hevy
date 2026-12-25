@@ -100,6 +100,22 @@ export function liftView(ctx: Context, book: Book): View {
   const key = shortKeyOf(book, scene(book.now), chart.counts);
   const notes = legendOf(book, scene(book.now), chart.counts);
   const drawKeys = (t: number) => { updateShortKey(key, book, scene(t), chart.counts); updateLegend(notes, book, scene(t), chart.counts); };
+  /** Room for the fullest key, so that on a wide screen the map above it keeps its height in a replay. */
+  function reserveKey() {
+    const now = [...key.childNodes];
+    key.style.removeProperty('--key-room');
+    swap(key, [...shortKeyOf(book, { ...scene(book.now), dated: true }, chart.counts, true).childNodes]);
+    const room = key.offsetHeight;
+    swap(key, now);
+    key.style.setProperty('--key-room', `${room}px`);
+  }
+  let keyWidth = 0;
+  new ResizeObserver(() => {
+    if (key.clientWidth === keyWidth) return;
+    keyWidth = key.clientWidth;
+    reserveKey();
+  }).observe(key);
+  void document.fonts?.ready.then(reserveKey);
   const windowNote = h('p', { class: 'soft' });
   let driven = false;
   let shown = '';
@@ -144,7 +160,7 @@ export function liftView(ctx: Context, book: Book): View {
     announce: text => ctx.announce(text),
   }) : null;
   const moment = () => timeline?.t ?? momentOf(book, ctx.route.on);
-  chart.onCounts(() => drawKeys(moment()));
+  chart.onCounts(() => { reserveKey(); drawKeys(moment()); });
 
   const title = heading(name(lift.title));
   title.title = lift.title;
