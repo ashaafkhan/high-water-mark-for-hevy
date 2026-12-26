@@ -23,11 +23,12 @@ function linesOf({ best, lately }: SummaryWords): HTMLElement[] {
   ];
 }
 
-export function createSummary(book: Book, lift: Lift, units: Units): Summary {
-  const options = { typos: book.suspects(lift), unweighted: book.unweighted(lift) };
+/** `told`: a last-time line stands above it. */
+export function createSummary(book: Book, lift: Lift, units: Units, told = false): Summary {
+  const options = { typos: book.suspects(lift), unweighted: book.unweighted(lift), told };
   // It stays on the page while empty, because only a change inside it is read out.
-  const told = h('p', { class: 'answer', role: 'status' });
-  const el = h('div', { class: 'summary' }, told);
+  const answer = h('p', { class: 'answer', role: 'status' });
+  const el = h('div', { class: 'summary' }, answer);
   let lines: HTMLElement[] = [];
   let shown = '';
   let every: SummaryWords[] | null = null;
@@ -56,12 +57,12 @@ export function createSummary(book: Book, lift: Lift, units: Units): Summary {
     const longest: SummaryWords = { best: widest(every.map(w => w.best)), lately: { ...widest(every.map(w => w.lately)), colour: 'water' } };
     el.style.minHeight = '';
     el.classList.remove('answered');
-    told.style.position = 'absolute';
+    answer.style.position = 'absolute';
     put(linesOf(longest));
     const room = Math.ceil(el.getBoundingClientRect().height);
     put(now);
-    told.style.position = '';
-    el.classList.toggle('answered', told.childNodes.length > 0);
+    answer.style.position = '';
+    el.classList.toggle('answered', answer.childNodes.length > 0);
     el.style.minHeight = `${room}px`;
   }
 
@@ -85,7 +86,7 @@ export function createSummary(book: Book, lift: Lift, units: Units): Summary {
       put(linesOf(words));
     },
     answer(words) {
-      swap(told, words && [h('strong', {}, `${words.title}.`), ' ', words.text]);
+      swap(answer, words && [h('strong', {}, `${words.title}.`), ' ', words.text]);
       el.classList.toggle('answered', words !== null);
     },
   };

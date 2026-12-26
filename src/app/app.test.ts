@@ -13,7 +13,7 @@ import { matches } from './picker';
 import { hrefOf, parseRoute, slug, slugs, type Route } from './router';
 import { momentOf } from './timeline';
 import { keyItems } from './chart';
-import { bestLine, breakAt, breakWords, busiestSpot, captionWords, coastCaption, coastRule, coastWindow, coastWords, cornerOf, everySummary, exampleOf, groundTaken, isLevel, justPast, leadLift, leadWords, levelWords, liftNow, matchedMarks, momentWords, setsText, spotNote, stateWords, summaryWords, tileWords, ticks, unmappedIn, whyNothing, windowWords } from './words';
+import { bestLine, breakAt, breakWords, busiestSpot, captionWords, cardWords, coastCaption, coastRule, coastWindow, coastWords, cornerOf, everySummary, exampleOf, groundTaken, isLevel, justPast, leadLift, leadWords, levelWords, liftNow, matchedMarks, momentWords, setsText, spotNote, stateWords, summaryWords, tileWords, ticks, unmappedIn, whyNothing, windowWords } from './words';
 
 const plain = (text: string) => text.replace(/\u00a0/g, ' ');
 const sample = JSON.parse(readFileSync('public/sample.json', 'utf8')) as Workout[];
@@ -145,6 +145,14 @@ describe('the sentence about a session', () => {
           expect(Math.max(...today)).toBeLessThan(Math.min(...then));
         }
         if (/ever done/.test(headline)) expect(all).not.toMatch(/went past it/);
+        if (lead.kind === 'matched' && lead.onMark) {
+          const { kg, reps } = cornerOf(featured!, lead.set);
+          const asHeavy = featured!.marks.filter(m => m.kg + 0.05 >= kg);
+          const most = (sets: typeof asHeavy) => Math.max(...sets.map(m => m.reps));
+          expect(headline).toContain('at that weight or heavier');
+          if (/ever done/.test(headline)) expect(most(asHeavy)).toBe(reps);
+          else expect(most(asHeavy.filter(m => m.t < report.t))).toBe(reps);
+        }
         if (lead.kind === 'new-ground' && lead.set.type === 'dropset') expect(headline).toMatch(/a drop set/);
         if (lead.kind === 'charting' && lead.improved) {
           const soFar = featured!.marks.filter(m => m.t <= report.t);
@@ -165,6 +173,33 @@ describe('the sentence about a session', () => {
     }
     expect([...kinds].sort()).toEqual(['charting', 'matched', 'new-ground', 'nothing-mapped', 'once-best']);
   }, 60_000);
+
+  const day = (id: string, date: string, title: string, templateId: string | null, ...sets: [number, number][]): Workout => ({
+    id, title: 'A', start: `${date}T12:00:00`, end: `${date}T13:00:00`,
+    exercises: [{ title, templateId, sets: sets.map(([kg, reps], index) => ({ index, type: 'normal', kg, reps, km: null, sec: null, rpe: null })) }],
+  });
+
+  it('does not say that nothing went past a set when a possible typo of the same session did', () => {
+    const w = [['a', '2026-01-01'], ['b', '2026-01-03'], ['c', '2026-01-05']].map(([id, date]) => day(id!, date!, 'Row', null, [70, 5], [60, 8]));
+    const { words } = say([...w, day('d', '2026-01-07', 'Row', null, [57.5, 7], [70, 5], [600, 7])], 'd');
+    const all = plain([words.headline, ...words.detail].join(' '));
+    expect(all).toMatch(/^70 kg × 5, level with the most done at that weight or heavier until then\./);
+    expect(all).toContain('600 kg × 7 went past it on 7 Jan 2026.');
+  });
+
+  it('tells of a session with nothing but a slip far too light', () => {
+    const w = [1, 3, 5, 7].map(d => day(`d${d}`, `2026-01-0${d}`, 'Press', null, [40, 10]));
+    const { words } = say([...w, day('d9', '2026-01-09', 'Press', null, [7, 8])], 'd9');
+    expect(plain([words.headline, ...words.detail].join(' '))).toBe('7 kg × 8, done once. First reached on 1 Jan 2026. No lift went past its earlier sets in this session.');
+  });
+
+  it('does not call a renamed exercise hidden', () => {
+    const workouts = [day('old', '2026-01-01', 'Old name', 'T', [40, 10]), day('new', '2026-01-03', 'New name', 'T', [40, 10])];
+    const { report } = say(workouts, 'old');
+    expect(report.lifts.map(l => [l.key, l.title])).toEqual([['T', 'New name']]);
+    expect(unmappedIn(workouts[0]!, new Set(report.lifts.map(l => l.key)))).toEqual([]);
+    expect(unmappedIn(workouts[0]!, new Set())).toEqual([{ title: 'Old name', reason: 'hidden' }]);
+  });
 
   it('gives the reason for an empty map that fits what was logged', () => {
     const set = (type: 'normal' | 'warmup', kg: number | null, reps: number | null, sec: number | null = null) => ({ index: 0, type, kg, reps, km: null, sec, rpe: null });
@@ -313,12 +348,14 @@ describe('one lift at one moment', () => {
       const now = liftNow(lift, own.coast, own.now);
       const { best, lately } = summaryWords(lift, now, own.now, 'kg', { unweighted: own.unweighted(lift) });
       return { now, all: [best.label, lately.label, lately.text, ...stateWords(now, lift, own.now, own.now, 'kg'), momentWords(lift, now, own.now, own.now), tileWords(lift, now, own.now, 'kg')].map(plain).join(' '),
-        lately: plain(`${lately.label} ${lately.text}`), tile: plain(captionWords(lift, own.now)), strip: plain(momentWords(lift, now, own.now, own.now)) };
+        lately: plain(`${lately.label} ${lately.text}`), tile: plain(captionWords(lift, endOfDay(own.now, 1))), strip: plain(momentWords(lift, now, own.now, own.now)) };
     };
     const pull = at('pull-up');
     expect(pull.now).toMatchObject({ state: 'resting', covered: 0, lately: true });
-    expect(pull.lately).toMatch(/^Lately with weight, \d+ days: nothing\. Last with weight 2[45] Jul 2026$/);
-    expect(pull.tile).toBe('Last done 24 Dec 2026');
+    const { lastT, bare } = own.liftAt('pull-up')!;
+    expect(pull.lately).toMatch(/^Lately with weight, \d+ days: nothing\. Last with weight /);
+    expect(pull.lately.endsWith(` ${plain(date(lastT))}`)).toBe(true);
+    expect(pull.tile).toBe(`Last done ${plain(date(bare.at(-1)!))}`);
     expect(pull.strip).toMatch(/^Nothing with weight in the last \d+ days$/);
     expect(pull.all).not.toMatch(/[Rr]etired|Last done \d|Not done/);
     expect(at('chin-up').lately).toMatch(/^Lately with weight, 14 days: nothing\. Last with weight [345] Dec 2026$/);
@@ -347,6 +384,31 @@ describe('one lift at one moment', () => {
       }
     }
     expect(named).toBeGreaterThan(20);
+  });
+
+  it('tells no set twice on a card, and calls only the heaviest one that', () => {
+    const cardAt = (address: string, dated = false) => {
+      const lift = book.liftAt(address)!;
+      const { heaviest, ground } = cardWords(lift, liftNow(lift, book.coast, book.now), book.now, 'kg', dated);
+      return [plain(heaviest), plain(ground)];
+    };
+    expect(cardAt('triceps-rope-pushdown')).toEqual(['', 'New ground: 40 kg × 20, the heaviest set']);
+    expect(cardAt('triceps-rope-pushdown', true)).toEqual(['Heaviest 40 kg × 20', '']);
+    expect(cardAt('lat-pulldown-cable')).toEqual(['Heaviest 70 kg × 6', '']);
+    let both = 0;
+    for (const lift of book.coast.lifts) for (let t = lift.firstT; t <= book.now; t = endOfDay(t, 11)) {
+      const now = liftNow(lift, book.coast, t);
+      const { heaviest, ground } = cardWords(lift, now, t, 'kg', false);
+      const sets = `${heaviest} ${ground}`.match(/[\d.]+.kg.×.[\d.]+/g) ?? [];
+      expect(new Set(sets).size, `${lift.title} ${isoDay(t)}`).toBe(sets.length);
+      const seen = lift.marks.filter(m => m.t <= t);
+      const kg = Math.max(...seen.map(m => m.kg));
+      const top = setText({ kg, reps: Math.max(...seen.filter(m => m.kg === kg).map(m => m.reps)) }, 'kg');
+      expect(heaviest || ground).toContain(top);
+      expect(ground !== '').toBe(groundTaken(lift, now, t).length > 0);
+      if (/, and /.test(ground)) both++;
+    }
+    expect(both).toBeGreaterThan(0);
   });
 
   it('says nothing about later days that the reader could take as final', () => {
@@ -415,7 +477,7 @@ describe('the two lines above a map', () => {
   it('say this about lifts of the sample', () => {
     expect(at('lat-pulldown-cable')).toMatchObject({ first: 'Best: 70 kg × 6, 65 kg × 15, 40 kg × 25', second: 'Lately, 14 days: up to 50 kg × 15', colour: 'water' });
     expect(at('rear-delt-reverse-fly-machine')).toMatchObject({ first: 'Best: heaviest 50 kg × 12, most reps 30 kg × 30', second: 'Lately, 14 days: up to 35 kg × 20' });
-    expect(at('preacher-curl-machine').first).toBe('Best with weight: heaviest 35 kg × 15, most reps 2.5 kg × 50');
+    expect(at('preacher-curl-machine').first).toBe('Best with weight: 35 kg × 15, 2.5 kg × 50');
     expect(at('hip-thrust-machine')).toMatchObject({ first: 'Best: 80 kg × 15', second: 'Retired: last done 6 Apr 2024', colour: 'retired' });
     expect(at('overhead-triceps-extension-cable')).toMatchObject({ second: 'Lately, 14 days: nothing. Last done 3 Dec 2026', colour: 'water' });
     expect(at('lat-pulldown-cable', '2024-02-28').second).toBe('Lately, 28 days: level with the best');
@@ -512,6 +574,21 @@ describe('the key under a map', () => {
     expect(textsAt('leg-press-machine', book.now, {}, 'dots')).toContainEqual(expect.stringMatching(/^Ringed: latest day, /));
   });
 
+  it('shows a number that is underlined on that map', () => {
+    for (const lift of book.coast.lifts) for (const t of [lift.firstT, ...lift.events.slice(-4).map(e => e.t), lift.lastT, book.now]) {
+      const item = keyItems(book, { lift, t, units: 'kg', selected: null }, 'numbers').find(i => i.kind === 'text');
+      if (!item) continue;
+      const seen = lift.marks.filter(m => m.t <= t);
+      const at = (m: { kg: number; reps: number }) => { const c = cornerOf(lift, m); return `${c.kg}/${c.reps}`; };
+      const underlined = seen.filter(m => dayOf(m.t) === dayOf(seen.at(-1)!.t)).map(m => seen.filter(o => at(o) === at(m)).length);
+      expect(underlined, lift.title).toContain(item.sign);
+      expect(item.count).toBeUndefined();
+    }
+    const [lat] = keyItems(book, { lift: book.liftAt('lat-pulldown-cable')!, t: book.now, units: 'kg', selected: null }, 'numbers').filter(i => i.kind === 'text');
+    expect(lat!.sign).toBe(12);
+    expect(keyItems(book, { lift: book.liftAt('leg-press-machine')!, t: book.now, units: 'kg', selected: null }, 'dots').find(i => i.kind === 'ring')!.sign).toBeUndefined();
+  });
+
   it('says from which year the dashed lines are when older ones are left out', () => {
     const years = [2021, 2022, 2023, 2024, 2025, 2026];
     const workouts = years.flatMap((year, i) => [1, 2, 3].map((day): Workout => ({
@@ -532,11 +609,15 @@ describe('the key under a map', () => {
 
   it('names a set that was logged and a count that is right', () => {
     for (const lift of book.coast.lifts) for (const t of [...lift.events.map(e => e.t), book.now]) {
-      const seen = lift.marks.filter(m => m.t <= t);
-      const at = (kg: number, reps: number) => seen.filter(m => m.reps === reps && cornerOf(lift, m).kg === kg).length;
+      const seen = new Map<string, number>();
+      for (const m of lift.marks) if (m.t <= t) {
+        const spot = `${cornerOf(lift, m).kg}/${m.reps}`;
+        seen.set(spot, (seen.get(spot) ?? 0) + 1);
+      }
+      const at = (kg: number, reps: number) => seen.get(`${kg}/${reps}`) ?? 0;
       const busiest = busiestSpot(lift, t)!;
       expect(busiest.sets).toBe(at(busiest.set.kg, busiest.set.reps));
-      expect(Math.max(...seen.map(m => at(cornerOf(lift, m).kg, m.reps)))).toBe(busiest.sets);
+      expect(Math.max(...seen.values())).toBe(busiest.sets);
       const example = exampleOf(lift, t, 'kg');
       if (example) expect(at(example.set.kg, example.set.reps)).toBeGreaterThan(0);
       else expect(engine.edgeAt(lift, t)).toEqual([{ kg: lift.weights[0], reps: 1 }]);

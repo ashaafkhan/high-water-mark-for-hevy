@@ -29,6 +29,7 @@ function openPoster(ctx: Context, book: Book, lift: Lift | null, t: number, mome
   let kind: PosterKind = 'story';
   let theme: Theme = ctx.prefs.theme;
   let signed = false;
+  let showBreaks = false;
   let about: 'session' | 'lift' = moment ? 'session' : 'lift';
   let url: string | null = null;
   let request = 0;
@@ -56,7 +57,7 @@ function openPoster(ctx: Context, book: Book, lift: Lift | null, t: number, mome
     const options: PosterOptions = {
       lift: lift ?? undefined, moment: about === 'session' ? moment : undefined, coast: book.coast, workouts: book.workouts, t, units: ctx.prefs.units,
       summary: lift ? { typos: book.suspects(lift), unweighted: book.unweighted(lift) } : undefined,
-      theme: theme === 'dark' ? 'night' : 'day', caption: signed && book.username ? book.username : undefined,
+      theme: theme === 'dark' ? 'night' : 'day', caption: signed && book.username ? book.username : undefined, showBreaks,
     };
     try {
       const { blob, words } = await drawPoster(kind, options);
@@ -91,6 +92,9 @@ function openPoster(ctx: Context, book: Book, lift: Lift | null, t: number, mome
         moment && choices('Picture', 'poster-about', [{ value: 'session', label: 'This session' }, { value: 'lift', label: 'The whole lift' }], about, value => { about = value; void draw(); }),
         choices('Shape', 'poster-kind', KINDS.map(k => ({ value: k.kind, label: k.label, detail: k.detail })), kind, value => { kind = value; void draw(); }),
         choices<Theme>('Chart', 'poster-theme', [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Night' }], theme, value => { theme = value; void draw(); }),
+        book.breaks.some(b => !b.ongoing) && h('label', { class: 'tick' },
+          h('input', { type: 'checkbox', onchange: (event: Event) => { showBreaks = (event.target as HTMLInputElement).checked; void draw(); } }),
+          h('span', {}, 'Show breaks in training')),
         !book.sample && book.username && h('label', { class: 'tick' },
           h('input', { type: 'checkbox', onchange: (event: Event) => { signed = (event.target as HTMLInputElement).checked; void draw(); } }),
           h('span', {}, 'Add my Hevy username')),

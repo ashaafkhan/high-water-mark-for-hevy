@@ -1,11 +1,14 @@
 import { engine } from '../adapters/engine';
 import { insights } from '../adapters/insights';
 import type { Book } from '../book';
+import { backWords } from '../breaks';
 import { createChart, fullestKey, keepRoom, legendOf, shortKeyOf, updateLegend, updateShortKey, type Scene } from '../chart';
 import type { Context, View } from '../context';
 import { button, h, name, swap } from '../dom';
 import { count, date, dayOf, plural, weight } from '../format';
 import { awayCaption, heading, hiddenNote, hideSet, howToRead, steppers, typoNote, undoNote } from '../parts';
+import { createLastLine } from '../last-line';
+import { lastTime, startingSpot } from '../last-time';
 import { openPicker } from '../picker';
 import { posterButton } from '../poster-button';
 import { createSummary } from '../summary';
@@ -16,6 +19,9 @@ import { allHiddenView, emptyView, missingView } from './states';
 
 /** What was picked, kept while the view is built again after a change of units or a hidden set. */
 let recall: { key: string; selected: Corner | null } | null = null;
+
+/** Where the map and the words stand side by side, as in maps.css. Everywhere else the page is one column. */
+const SIDE_BY_SIDE = '(min-width: 900px), (min-width: 640px) and (max-height: 460px)';
 
 const LAND = { tide: 'Matched lately', foreshore: 'Reached before, not lately', dry: 'Never done' };
 
@@ -50,7 +56,7 @@ export function liftView(ctx: Context, book: Book): View {
     // Ground never done says so in its own first line.
     spotStatus.textContent = note ? `${note.title}. ${note.land === 'dry' ? '' : `${LAND[note.land]}. `}${note.lines.join(' ')}` : 'Nothing picked.';
   }
-  const controls = steppers(lift, mostReps, () => engine.edgeAt(lift, moment()).at(-1) ?? { kg: lift.weights[0]!, reps: 1 }, pick, text => ctx.announce(text));
+  const controls = steppers(lift, mostReps, () => startingSpot(lift, lastTime(lift, moment()), book.suspects(lift)), pick, text => ctx.announce(text));
 
   let openSets = false;
   function drawSpot(t: number) {
@@ -98,7 +104,8 @@ export function liftView(ctx: Context, book: Book): View {
     h('p', { class: 'soft' }, steps.length > 0 ? 'Never done yet. Each is one rep more than the most so far at that weight or heavier, the ones closest to the latest sets first.' : 'The latest sets were well inside the mark.'),
     steps.length > 0 && h('ul', {}, steps.map(({ spot, title, fact }) => h('li', {}, button([h('strong', {}, title), h('span', {}, fact)], () => pick(spot))))));
 
-  const summary = createSummary(book, lift, units);
+  const summary = createSummary(book, lift, units, true);
+  const lastLine = createLastLine(book, lift, units);
   const key = shortKeyOf(book, scene(book.now), chart.counts);
   const notes = legendOf(book, scene(book.now), chart.counts);
   const drawKeys = (t: number) => { updateShortKey(key, book, scene(t), chart.counts); updateLegend(notes, book, scene(t), chart.counts); };
@@ -114,7 +121,8 @@ export function liftView(ctx: Context, book: Book): View {
     const changes = [dayOf(t), now.lastDone, now.covered, now.reached].join();
     if (resting || changes !== shown) {
       shown = changes;
-      swap(state, stateWords(now, lift!, t, book.now, units).map(line => h('p', {}, line)));
+      swap(state, stateWords(now, lift!, t, book.now, units, backWords(lift!, book.breaks, t), true).map(line => h('p', {}, line)));
+      lastLine.show(t, resting);
       summary.show(t, now);
       drawSpot(t);
       drawKeys(t);
@@ -152,7 +160,54 @@ export function liftView(ctx: Context, book: Book): View {
     wholeName.remove();
     title.focus();
   }, { class: 'link', hidden: true });
+  const map = h('div', { class: 'one-map' }, summary.el, chart.canvas, key);
+  const side = h('div', { class: 'one-side' },
+    undoNote(ctx, book),
+    hiddenNote(book, lift),
+    book.suspects(lift).map(m => typoNote(ctx, book, lift, m)),
+    past,
+    state,
+    posterButton(ctx, book, lift, moment));
   look.append(reading, controls.el, details, spotStatus);
+  // In one column the buttons come right after the map, otherwise they are in the column beside it. They move in the document, so that Tab and screen readers meet them where they are seen.
+  const beside = matchMedia(SIDE_BY_SIDE);
+  const place = () => {
+    const focused = look.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    if (beside.matches) {
+      side.prepend(look);
+      look.prepend(reading);
+    } else {
+      key.before(look);
+      look.prepend(controls.el);
+    }
+    focused?.focus({ preventScroll: true });
+  };
+  place();
+
+  /**
+   * The height the map can have with the buttons below it still above the timeline. The answer stands above it too while that leaves a map
+   * of 280 px. Otherwise the map takes that room, so that the answer starts below the timeline's edge and is never cut through.
+   */
+  const top = h('div', { class: 'one-top' });
+  const fit = () => {
+    if (chart.canvas.clientWidth === 0) return;
+    const strip = parseFloat(document.documentElement.style.getPropertyValue('--strip')) || 0;
+    const from = chart.canvas.getBoundingClientRect().top + scrollY;
+    const free = Math.floor(innerHeight - strip - from - controls.el.offsetHeight);
+    const answer = Math.ceil(parseFloat(getComputedStyle(reading).minHeight)) + 6;
+    const wanted = Math.min(Math.max(Math.min(free, 280), free - answer), Math.max(200, innerHeight - 484));
+    map.style.setProperty('--room', `${free - wanted < answer ? free : wanted}px`);
+  };
+  const above = new ResizeObserver(fit);
+  above.observe(top);
+  above.observe(summary.el);
+  addEventListener('resize', fit);
+  beside.addEventListener('change', place);
+
+  top.append(
+    h('div', { class: 'one-head' }, title, h('div', { class: 'one-tools' },
+      book.coast.lifts.length > 1 && button('Change lift', () => openPicker(book, lift), { class: 'link change' }), wholeName)),
+    lastLine.el);
 
   const gaps = book.breaks.filter(b => !b.ongoing && dayOf(b.to) >= dayOf(lift.firstT)).reverse();
   return {
@@ -160,19 +215,9 @@ export function liftView(ctx: Context, book: Book): View {
     title: book.sample ? lift.title : 'One lift',
     lift,
     main: [h('div', { class: 'one' },
-      h('div', { class: 'one-top' },
-        h('div', { class: 'one-head' },
-          title, book.coast.lifts.length > 1 && button('Change lift', () => openPicker(book, lift), { class: 'link change' })),
-        wholeName),
-      h('div', { class: 'one-map' }, summary.el, chart.canvas, key),
-      h('div', { class: 'one-side' },
-        look,
-        undoNote(ctx, book),
-        hiddenNote(book, lift),
-        book.suspects(lift).map(m => typoNote(ctx, book, lift.title, m)),
-        past,
-        state,
-        posterButton(ctx, book, lift, moment)),
+      top,
+      map,
+      side,
       h('div', { class: 'one-below' },
         howToRead(book, { window: windowNote, notes, timeline: timeline !== null }),
         timeline && gaps.length > 0 && h('section', { class: 'breaks' },
@@ -192,9 +237,14 @@ export function liftView(ctx: Context, book: Book): View {
       else draw(moment(), true);
       // Only narrow screens cut a name short.
       wholeName.hidden = getComputedStyle(title).webkitLineClamp === 'none' || title.scrollHeight <= title.clientHeight + 2;
+      fit();
     },
     busy: () => timeline?.playing ?? false,
     destroy() {
+      beside.removeEventListener('change', place);
+      removeEventListener('resize', fit);
+      above.disconnect();
+      lastLine.destroy();
       timeline?.destroy();
       chart.destroy();
     },

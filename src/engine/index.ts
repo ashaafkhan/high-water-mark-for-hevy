@@ -1,6 +1,7 @@
 import type {
   Coast, Corner, EdgeEvent, Engine, FirstReached, Lift, LiftSet, Mark, NotMapped, NotMappedReason, SessionLift, SessionReport, Workout, WorkoutExercise,
 } from '../types';
+import { tooLight } from './light';
 
 /** Weights closer than this are the same weight: 135 lb arrives as 61.23 or 61.235. */
 const KG_TOLERANCE = 0.05;
@@ -74,7 +75,7 @@ function edgeEvents(marks: Mark[], weights: number[]): EdgeEvent[] {
   return events;
 }
 
-/** A jump far past every earlier set that no later set comes near. */
+/** A jump far past every earlier set that no later set comes near, or the one set far lighter than all the others. */
 function findSuspects(marks: Mark[]): Mark[] {
   const heaviestAfter: number[] = [];
   let heaviest = 0;
@@ -82,11 +83,13 @@ function findSuspects(marks: Mark[]): Mark[] {
     heaviestAfter[i] = heaviest;
     heaviest = Math.max(heaviest, marks[i]!.kg);
   }
+  const light = tooLight(marks);
   let best = Infinity;
   return marks.filter((m, i) => {
     const jumped = m.kg > best * SUSPECT_JUMP + KG_TOLERANCE;
-    best = i === 0 ? m.kg : Math.max(best, m.kg);
-    return jumped && !atLeast(heaviestAfter[i]!, m.kg * SUSPECT_RETURN);
+    // A slip far too light is no measure of what came before a heavy set.
+    if (m !== light) best = best === Infinity ? m.kg : Math.max(best, m.kg);
+    return m === light || (jumped && !atLeast(heaviestAfter[i]!, m.kg * SUSPECT_RETURN));
   });
 }
 
@@ -185,11 +188,12 @@ function firstReached(lift: Lift, kg: number, reps: number, now: number): FirstR
 /**
  * One rep more than the most so far, at each weight used, where a set of the lift's last three training days was
  * within one weight step and three reps of it. Nearest first. Empty when the latest sets were well inside the mark.
+ * Only sets after `since` count as recent, the same rule as for the tide.
  */
-function dryGround(lift: Lift, limit = 6): Corner[] {
+function dryGround(lift: Lift, limit = 6, since = -Infinity): Corner[] {
   const { edge, marks, weights } = lift;
   const recentDays = [...new Set(marks.map(m => dayOf(m.t)))].slice(-RECENT_DAYS);
-  const recent = marks.filter(m => dayOf(m.t) >= recentDays[0]!)
+  const recent = marks.filter(m => m.t > since && dayOf(m.t) >= recentDays[0]!)
     .map(m => ({ ...cornerOf(m, weights), column: weights.findLastIndex(w => w <= m.kg) }));
   return weights
     .map((kg, column) => {

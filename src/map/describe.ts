@@ -46,9 +46,9 @@ export function describeMap(lift: Lift, engine: Engine, { t, units, retired = fa
     `High-water mark: ${edgeText(frame.edge, units)}.`,
   ];
   if (frame.retired) parts.push(`Retired. ${lastDone(lift, frame, units)}`);
-  else if (frame.tide.length === 0) parts.push(`No sets${lift.bare.length > 0 ? ' with weight' : ''} in the ${frame.windowDays} days before, so there is no current tide. ${lastDone(lift, frame, units)}`);
+  else if (frame.tide.length === 0) parts.push(`No sets${lift.bare.length > 0 ? ' with weight' : ''} in the ${frame.windowDays} days before, so nothing counts as done lately. ${lastDone(lift, frame, units)}`);
   else {
-    parts.push(`Current tide, from the last ${frame.windowDays} days: ${edgeText(frame.tide, units)}. ${lastDone(lift, frame, units)}`);
+    parts.push(`Lately, in the last ${frame.windowDays} days: ${edgeText(frame.tide, units)}. ${lastDone(lift, frame, units)}`);
     if (frame.before) {
       const taken = frame.edge.filter(c => {
         const col = cols.indexOf(c.kg);
@@ -74,7 +74,7 @@ export function describeCell(lift: Lift, engine: Engine, cell: Corner, { t, unit
   const exact = first.mark.reps === cell.reps && chart.col[lift.marks.indexOf(first.mark)] === col;
   const reached = `First reached ${dateText(first.mark.t)}${exact ? '' : ` by ${setText(first.mark, units)}`}.`;
   const count = here === 0 ? 'No set at exactly this weight and rep count.' : `${plural(here, 'set')} at exactly this weight and rep count.`;
-  const now = engine.isReached(frame.tide, cell.kg, cell.reps) ? 'In the current tide.' : 'Not in the current tide.';
+  const now = engine.isReached(frame.tide, cell.kg, cell.reps) ? 'Matched lately.' : 'Not matched lately.';
   return `${name}. ${reached} ${count} ${now}`;
 }
 

@@ -1,12 +1,14 @@
 import { engine } from '../adapters/engine';
 import { insights } from '../adapters/insights';
 import type { Book } from '../book';
+import { returnWords } from '../breaks';
 import { createChart, legendOf, shortKeyOf, SmallMaps, updateLegend, updateShortKey } from '../chart';
 import type { Context, View } from '../context';
 import { h, name, swap } from '../dom';
 import { date, dayOf, isoDay, list, plural, setText } from '../format';
 import { groundLine, heading, howToRead, justPastLine, latestGround, liftHref, notMapped, typoNote, undoNote } from '../parts';
 import { posterButton } from '../poster-button';
+import { newGroundFact } from '../records';
 import { hrefOf } from '../router';
 import { cornerOf, leadLift, leadWords, liftNow, matchedMarks, setsText, spotNote, unmappedIn, whyNothing, windowWords } from '../words';
 import type { Corner, Lift, Mark, SessionLift, SessionReport } from '../../types';
@@ -16,7 +18,7 @@ type Status = SessionLift['status'] | 'third-day';
 /** Each group says its sentence once, so no row has to repeat it. */
 const GROUPS: { status: Status; title: string; text: string; fact: string }[] = [
   { status: 'new-ground', title: 'New ground', text: 'At least one set that no earlier set had matched or beaten.', fact: 'Never done before' },
-  { status: 'at-the-mark', title: 'Equalled a best', text: 'As many reps as had ever been done at that weight or heavier. On the map, a set on the high-water mark.', fact: 'Equalled' },
+  { status: 'at-the-mark', title: 'Equalled a best', text: 'As many reps as had ever been done at that weight or heavier, and nothing heavier had been done for as many. On the map, a set on the high-water mark.', fact: 'Equalled' },
   { status: 'below', title: 'Within earlier bests', text: 'Every set had been matched or beaten before.', fact: 'Old best matched or beaten' },
   { status: 'third-day', title: 'Third day', text: 'New ground can be called the next time.', fact: '' },
   { status: 'still-charting', title: 'Still charting', text: 'Trained on fewer than 3 days by then.', fact: '' },
@@ -54,7 +56,7 @@ export function sessionView(ctx: Context, book: Book): View {
   const lead = insights.lead(report, book.coast);
   const words = leadWords(lead, report, book.coast, { units, clock: book.sample ? null : Date.now() });
   const leadKey = leadLift(lead, book.coast)?.key;
-  const unmapped = unmappedIn(workout, new Set(entries.map(e => e.lift.title)));
+  const unmapped = unmappedIn(workout, new Set(entries.map(e => e.lift.key)));
   const detail = lead.kind === 'nothing-mapped' ? [whyNothing(unmapped.map(u => u.reason))] : words.detail;
   const leading = entries.find(e => e.lift.key === leadKey) ?? entries[0];
   const small = new SmallMaps(book, units, report.t);
@@ -76,8 +78,13 @@ export function sessionView(ctx: Context, book: Book): View {
   const isOwnLast = !book.sample && at === 0;
   const ground = isOwnLast && lead.kind !== 'new-ground' ? latestGround(book) : null;
 
+  const before = book.workout(book.sessions[at + 1] ?? '');
+  const away = returnWords(book.breaks, report.t, before && Date.parse(before.start));
+  const kicker = h('p', { class: 'kicker', title: workout.title }, date(report.t), ' ', h('span', { class: 'soft' }, name(workout.title)));
+
   const text = h('div', { class: 'lead-text' },
-    h('p', { class: 'kicker', title: workout.title }, date(report.t), ' ', h('span', { class: 'soft' }, name(workout.title))),
+    // A long title is cut after two lines, and that must not take the words about the break with it.
+    away ? h('div', { class: 'kicker-row' }, kicker, h('p', { class: 'soft' }, away)) : kicker,
     isSampleOpening && h('p', { class: 'why-this' }, 'The sample opens on its latest session with new ground.'),
     heading(words.lift !== null && [h('span', { class: 'h1-lift' }, name(words.lift)), h('span', { class: 'vh' }, ': ')], words.headline),
     h('div', { class: 'lead-lines' }, detail.map(line => [h('p', { class: 'lead-line' }, line), ' '])),
@@ -89,7 +96,7 @@ export function sessionView(ctx: Context, book: Book): View {
       (at > 1 || isSampleOpening) && h('a', { href: book.sessionHref(latest.id) }, `Latest session, ${date(Date.parse(latest.start))}`)),
     leading && 'set' in lead && posterButton(ctx, book, leading.lift, report.t, { workoutId: id, set: lead.set }),
     ground && h('p', {}, h('a', { href: book.sessionHref(ground.id), class: 'latest-ground' }, groundLine(ground, units))),
-    leading && justPastLine(book, leading.lift, units));
+    leading && justPastLine(book, leading.lift, id, units));
 
   let figure: HTMLElement | null = null;
   let draw = () => {};
@@ -124,7 +131,7 @@ export function sessionView(ctx: Context, book: Book): View {
 
   /** The set or the old mark worth naming in this row, and only what is true of it. */
   const factOf = ({ lift, line }: Entry): string => {
-    if (line.status === 'new-ground') return list(line.newCorners.map(c => setText(c, units)));
+    if (line.status === 'new-ground') return newGroundFact(lift, line.newCorners, report.workoutId, units);
     if (line.status === 'at-the-mark') return list(matchedMarks(lift, report).slice(0, 2).map(c => setText(c, units)));
     return line.status === 'below' && line.onceBest ? `${setText(line.onceBest.edgeSet, units)}, ${date(line.onceBest.date)}` : '';
   };
@@ -135,14 +142,14 @@ export function sessionView(ctx: Context, book: Book): View {
     return h('li', {}, h('details', { class: 'log-row', 'data-keep': lift.key },
       h('summary', {},
         h('span', { class: 'log-name' }, name(lift.title)),
-        h('span', { class: 'log-sets' }, setsText(marks, units)),
+        h('span', { class: 'log-sets' }, setsText(marks, units), suspects.length > 0 && [' ', h('span', { class: 'tile-flag' }, 'Possible typo')]),
         h('span', { class: value ? 'log-fact' : 'log-fact none' }, value && h('span', { class: 'log-label' }, `${fact}: `), value)),
       h('div', { class: 'log-open' }, small.add(lift),
         h('div', {},
           h('p', {}, `Training day ${liftNow(lift, book.coast, report.t).days}${book.unweighted(lift) ? ' with weight' : ''} on this lift. The first was ${date(lift.firstT)}.`),
-          justPastLine(book, lift, units),
-          suspects.map(m => typoNote(ctx, book, lift.title, m)),
-          h('p', {}, h('a', { href: liftHref(book, lift, on), class: 'link' }, 'Open this map'))))));
+          justPastLine(book, lift, id, units),
+          h('p', {}, h('a', { href: liftHref(book, lift, on), class: 'link' }, 'Open this map'))),
+        suspects.map(m => typoNote(ctx, book, lift, m)))));
   };
 
   const rest = entries.filter(e => e !== leading);
@@ -156,11 +163,12 @@ export function sessionView(ctx: Context, book: Book): View {
       h('ul', {}, found.map(e => row(e, fact))));
   });
 
-  const hidden = book.hidden.filter(mark => mark.startsWith(`${id}:`)).length;
+  // A hidden set that was corrected in Hevy since is another set, and that one is on the map.
+  const hidden = book.hiddenMarks().filter(({ mark }) => mark.workoutId === id).length;
   const parts: (Node | null)[] = [
     h('div', { class: figure ? 'lead' : 'lead alone' }, text, figure, more),
     undoNote(ctx, book),
-    ...(leading ? book.suspects(leading.lift).filter(m => m.workoutId === id).map(m => typoNote(ctx, book, leading.lift.title, m)) : []),
+    ...(leading ? book.suspects(leading.lift).filter(m => m.workoutId === id).map(m => typoNote(ctx, book, leading.lift, m)) : []),
     groups.length > 0 ? h('div', { class: 'logs' }, groups) : null,
     notMapped(book, unmapped),
     hidden > 0 ? h('p', { class: 'page-line' }, `${plural(hidden, 'set')} of this session ${hidden === 1 ? 'is' : 'are'} hidden from the maps. `, h('a', { href: hrefOf({ page: 'data', sample: book.sample }), class: 'link' }, 'Your data')) : null,

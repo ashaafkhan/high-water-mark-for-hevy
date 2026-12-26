@@ -17,6 +17,8 @@ export interface PosterOptions {
   coast: Coast; workouts: Workout[]; t: number; units: Units; theme: Theme; caption?: string;
   /** With `lift`: what its best sets need said about them. */
   summary?: SummaryOptions;
+  /** Names the breaks in training, in the drawing and in words. Not everybody wants to hand those on, so only when asked. */
+  showBreaks?: boolean;
 }
 
 /** Builds the SVG. No DOM and no clock, so the same input always gives the same sheet. */
@@ -29,7 +31,7 @@ const SHAPES: Record<PosterKind, string> = { story: 'Story', square: 'Square', p
 
 /** The poster in words, for the preview's alternative text. Needs no lettering, so it is ready before the picture. */
 export function describePoster(kind: PosterKind, { lift, moment, coast, workouts, ...rest }: PosterOptions): string {
-  const words = lift ? liftWords(lift, coast, { kind, address: '', ...rest }, moment) : coastWords(coast, workouts, { kind, t: rest.t });
+  const words = lift ? liftWords(lift, coast, { kind, address: '', ...rest }, moment) : coastWords(coast, workouts, { kind, t: rest.t, showBreaks: rest.showBreaks });
   return `${SHAPES[kind]} poster, ${rest.theme === 'night' ? 'night' : 'light'} chart. ${words.title}. ${words.text}`;
 }
 

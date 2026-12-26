@@ -296,6 +296,27 @@ describe('later visits', () => {
   });
 });
 
+describe('a damaged saved copy', () => {
+  const set = { index: 0, type: 'normal' as const, kg: 40, reps: 8, km: null, sec: null, rpe: null };
+  const row = { title: 'Row', templateId: null, sets: [set] };
+  it.each<[string, (copy: any) => void]>([
+    ['no exercises in one workout', (copy) => { delete copy.workouts[3].exercises; }],
+    ['no list of workouts', (copy) => { copy.workouts = null; }],
+    ['an empty place among the workouts', (copy) => { copy.workouts[0] = null; }],
+    ['an exercise without sets', (copy) => { copy.workouts[0].exercises = [{ title: 'Row' }]; }],
+    ['a weight that is no number', (copy) => { copy.workouts[0].exercises = [{ ...row, sets: [{ ...set, kg: '40' }] }]; }],
+    ['no date of the last sync', (copy) => { delete copy.syncedAt; }],
+  ])('with %s is deleted, and all is loaded again', async (_, damage) => {
+    server.workouts[0]!.exercises = [structuredClone(row)];
+    const loaded = await visit().workouts(ignore);
+    expect((await visit().saved())?.workouts).toEqual(loaded);
+    damage(idb.stored.get('ann'));
+    expect(await visit().saved()).toBeNull();
+    expect(idb.stored.size).toBe(0);
+    expect(await visit().workouts(ignore)).toEqual(loaded);
+  });
+});
+
 describe('without a usable cache', () => {
   it.each([
     ['missing', undefined],

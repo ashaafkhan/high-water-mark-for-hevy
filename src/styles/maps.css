@@ -52,9 +52,11 @@
 .read-map .link { justify-self: start; }
 
 /* ---------- Look up a spot ---------- */
-.steppers { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-top: 6px; }
+/* Side by side, or one above the other when large text needs the width. */
+.steppers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: 0 14px; margin-top: 6px; }
 .stepper { min-width: 0; display: flex; align-items: center; border-block: 1px solid var(--rule); }
 .stepper .square { border: 0; font-size: 1.625rem; }
+.waiting .step-value { color: var(--soft); }
 .step-value { flex: 1; min-width: 0; text-align: center; font: 700 1.1875rem/1 var(--figures); }
 .spot { margin-top: 6px; }
 .spot-title { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
@@ -82,7 +84,13 @@ tbody th { font: 700 1.125rem/1.2 var(--figures); }
 .one-top { margin-bottom: 8px; }
 .one-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .one-head h1 { font-size: clamp(1.9375rem, 8.4vw, 2.5rem); flex: 1 1 0; min-width: 0; }
-.change { flex: none; }
+.one-tools { flex: none; display: grid; justify-items: end; max-width: 45%; }
+/* What was done last time. Cut to its room while the days run past (last-line.ts). */
+.last-time { position: relative; line-height: 1.3; }
+/* A larger area to tap, without a taller line. */
+.last-time a { padding-block: 6px; }
+.last-time-probe { position: absolute; inset: 0 0 auto; visibility: hidden; }
+.last-time.moving { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 1); overflow: hidden; }
 .one-side { margin-top: 10px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .one-side > .btn { justify-self: start; }
 .one-side h2, .one-below h2, .log-head h2, .tiles-head h2, .unmapped h2, .story h2 { font: italic 500 1.375rem/1.15 var(--lettering); }
@@ -91,40 +99,45 @@ tbody th { font: 700 1.125rem/1.2 var(--figures); }
 .state p:first-child { font-size: 1.25rem; line-height: 1.28; }
 .look-up { margin-top: 6px; }
 .past ul, .breaks ul { margin-top: 6px; }
-.past button { width: 100%; min-height: 44px; padding: 7px 0; display: grid; grid-template-columns: 104px 1fr; gap: 12px; align-items: baseline; border-top: 1px solid var(--rule); line-height: 1.25; }
+.past button { width: 100%; min-height: 44px; padding: 7px 0; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; border-top: 1px solid var(--rule); line-height: 1.25; }
+/* The second part goes below the first when large text needs the width. */
+.past button span, .breaks button span { flex: 1 1 8.5rem; text-align: start; }
 .past button:hover { background: var(--shade); }
-.past strong { font: 700 1.25rem/1 var(--figures); white-space: nowrap; }
+.past strong { flex: 0 0 6.5rem; font: 700 1.25rem/1 var(--figures); white-space: nowrap; }
 .one-below { margin-top: 18px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .just-past strong { font-weight: 600; }
-.breaks button { width: 100%; min-height: 48px; padding: 10px 0; display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: baseline; border-top: 1px solid var(--rule); }
+.breaks button { width: 100%; min-height: 48px; padding: 10px 0; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; border-top: 1px solid var(--rule); }
 .breaks button:hover { background: var(--shade); }
-.breaks strong { font: 700 1.3125rem/1 var(--figures); white-space: nowrap; }
+.breaks strong { flex: 0 0 5.25rem; font: 700 1.3125rem/1 var(--figures); white-space: nowrap; }
 
 /* A name of any length leaves the map in the first view. The rest of it is one button away. */
 @media (max-width: 899px) {
   .one-head h1:not(.whole) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: .06em; }
   /* The whole map and the answer to a tap stay above the timeline on a phone. */
-  .one .map { height: clamp(200px, calc(100dvh - 484px), 480px); }
-  .one:has(.picked) .key-row { display: none; }
-  .one { padding-top: 8px; }
-  .one-top { margin-bottom: 4px; }
-  /* The buttons that move the pick fit above the timeline too. */
-  .one:has(.picked) :is(.one-side, .look-up) { margin-top: 0; }
-  .picked .steppers { margin-top: 3px; }
+  .one .map { height: clamp(var(--least), var(--room, max(200px, 100dvh - 484px)), 480px); --least: 192px; }
+  .one { padding-top: 6px; }
+  .one-top { margin-bottom: 2px; }
+  .one .summary { margin-bottom: 4px; }
+  /* The buttons stand right under the map, above the timeline too. */
+  .look-up, .steppers { margin-top: 0; }
+  .reading-line { margin-top: 6px; }
 }
+@media (max-width: 899px) and (min-height: 660px) { .one .map { --least: 170px; } }
 @media (min-width: 900px) {
   .one { display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 27vw); grid-template-rows: auto auto 1fr; column-gap: 36px; padding-top: 14px; }
   .one-map { grid-area: 1 / 1 / 3 / 2; align-self: start; display: flex; flex-direction: column; height: max(420px, calc(100dvh - var(--strip) - 92px)); }
   .one-map .map { flex: 1; height: 0; min-height: 0; }
   .one-top { grid-area: 1 / 2; margin-bottom: 0; }
   .one-head { display: block; }
+  .one-tools { max-width: none; justify-items: start; }
   .one-head h1 { font-size: clamp(2.25rem, 3.4vw, 3.75rem); line-height: .95; }
   .look-up { margin-top: 2px; }
   .one-side { grid-area: 2 / 2 / 4 / 3; margin-top: 0; align-self: start; gap: 14px; }
   /* Under the map, in its column, so the width beside the words is used. */
   .one-below { grid-area: 3 / 1; align-self: start; margin-top: 26px; }
   .breaks ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); column-gap: 28px; }
-  .breaks button { grid-template-columns: 76px 1fr; }
+  .breaks strong { flex-basis: 4.75rem; }
+  .last-time { margin-bottom: 8px; }
 }
 /* A phone held sideways: map on the left, words on the right, timeline under both. */
 @media (min-width: 640px) and (max-width: 899px) and (max-height: 460px) {
@@ -135,6 +148,7 @@ tbody th { font: 700 1.125rem/1.2 var(--figures); }
   .one-map .key-row { display: none; }
   .one-top { grid-area: 1 / 2; }
   .one-head { display: block; }
+  .one-tools { max-width: none; justify-items: start; }
   .one-head h1 { font-size: 1.6875rem; }
   .one-side { grid-area: 2 / 2 / 4 / 3; margin-top: 0; }
   .one-below { grid-area: 3 / 1; }

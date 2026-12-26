@@ -1,7 +1,8 @@
 // Every sentence that states something about the lifter's data. Pure, so each claim can be tested.
-import { effort, engine } from './adapters/engine';
+import { effort, engine, keyOf } from './adapters/engine';
 import { insights, type Break, type Lead, type LiftState } from './adapters/insights';
-import { count, date, dayOf, list, plural, setText, weight } from './format';
+import { count, date, dayOf, endOfDay, list, plural, setText, weight } from './format';
+import { quietLine } from './records';
 import type { Coast, Corner, Lift, LiftSet, Mark, NotMappedReason, SessionReport, Units, Workout } from '../types';
 
 const DAY_MS = 86_400_000;
@@ -38,11 +39,11 @@ function whatStoodBefore(set: Corner, previous: Corner[], units: Units): string 
   return heaviest ? `Until then the heaviest set was ${setText(heaviest, units)}.` : '';
 }
 
-/** The first later set that went past this corner, if there is one. */
+/** The first set that went past this corner, if there is one. One of the same session can only be a possible typo. */
 function passedBy(lift: Lift, corner: Corner, t: number): Mark | null {
   return lift.marks.find(m => {
     const c = cornerOf(lift, m);
-    return m.t > t && c.kg >= corner.kg && c.reps >= corner.reps && (c.kg > corner.kg || c.reps > corner.reps);
+    return m.t >= t && c.kg >= corner.kg && c.reps >= corner.reps && (c.kg > corner.kg || c.reps > corner.reps);
   }) ?? null;
 }
 
@@ -80,6 +81,7 @@ export function leadWords(lead: Lead, report: SessionReport, coast: Coast, { uni
       return say(
         `${setText(lead.set, units)}${lead.set.type === 'dropset' ? ', a drop set,' : ''} for the first time.`,
         `Never matched or beaten before ${when}. ${whatStoodBefore(lead.set, lead.previousEdge, units)}`.trim(),
+        quietLine(lift, lead) ?? '',
         lead.alsoNew.length > 0 ? `Also ${list(lead.alsoNew.map(m => `${setText(m, units)}${m.type === 'dropset' ? ', a drop set' : ''}`))}.` : '',
         lead.otherLifts > 0 ? `${plural(lead.otherLifts, 'other lift')} took new ground too.` : '',
       );
@@ -95,7 +97,7 @@ export function leadWords(lead: Lead, report: SessionReport, coast: Coast, { uni
       if (lead.onMark) {
         const past = passedBy(lift, corner, report.t);
         return say(
-          `${setText(lead.set, units)}, level with the most ${past ? 'done at that weight by then' : 'ever done at that weight'}.`,
+          `${setText(lead.set, units)}, level with the most ${past ? 'done at that weight or heavier until then' : 'ever done at that weight or heavier'}.`,
           `${first}, and done ${often(lead.timesToday)} this session. ${past ? `${setText(past, units)} went past it on ${date(past.t)}.` : 'No set has gone past it.'}`,
           effort,
         );
@@ -178,8 +180,16 @@ const combinations = (n: number) => `weight and rep combination${n === 1 ? '' : 
 /** "105 of 211", or "all 19", so that nothing reads "19 of 19". */
 export const share = (part: number, whole: number) => (part < whole ? `${count(part)} of ${count(whole)}` : whole === 1 ? 'the only' : `all ${count(whole)}`);
 
-/** One lift at one moment, the human facts first. `end` is the end of the timeline. */
-export function stateWords(now: LiftNow, lift: Lift, t: number, end: number, units: Units): string[] {
+/**
+ * One lift at one moment, the human facts first. `end` is the end of the timeline. With `back`, the line about a return after a break, that comes first.
+ * `told`: the last-time line and the summary of the page already say when the lift was last done, and that it is retired.
+ */
+export function stateWords(now: LiftNow, lift: Lift, t: number, end: number, units: Units, back = '', told = false): string[] {
+  const lines = stateLines(now, lift, t, end, units, back !== '', told);
+  return back ? [back, ...lines] : lines;
+}
+/** `stays`: it was already said that the high-water mark stayed where it was. */
+function stateLines(now: LiftNow, lift: Lift, t: number, end: number, units: Units, stays: boolean, told: boolean): string[] {
   const { state, lastDone, days, window, covered } = now;
   if (lastDone === null) return [notYet(lift, t)];
   const past = dayOf(t) < dayOf(end);
@@ -188,15 +198,15 @@ export function stateWords(now: LiftNow, lift: Lift, t: number, end: number, uni
   const last = lift.events.findLast(e => e.t <= t)!;
   const moved = `The high-water mark ${past ? 'had ' : ''}last moved on ${date(last.t)}, with ${setText(last.corner, units)}.`;
   const totals = `${past ? `By ${date(t)}: ` : ''}${plural(sets, 'set')} on ${plural(days, 'training day')}${weighted(lift)} since ${date(lift.firstT)}.`;
-  const done = `Last done${weighted(lift)} ${date(lastDone)}${ago === 0 ? '' : `, ${plural(ago, 'day')} earlier`}.`;
+  const done = told ? '' : ` Last done${weighted(lift)} ${date(lastDone)}${ago === 0 ? '' : `, ${plural(ago, 'day')} earlier`}.`;
   switch (state) {
     case 'retired':
-      return [`Retired. Last done ${lastDay(lift, t)}, while training went on without it.`, moved, totals];
+      return told ? [moved, totals] : [`Retired. Last done ${lastDay(lift, t)}, while training went on without it.`, moved, totals];
     case 'charting':
-      return [`Still charting: ${plural(days, 'training day')} so far. After ${CHARTING_DAYS}, the app also names sets that no earlier set matched or beat.`, `${totals} ${done}`];
+      return [`Still charting: ${plural(days, 'training day')} so far. After ${CHARTING_DAYS}, the app also names sets that no earlier set matched or beat.`, `${totals}${done}`];
     case 'resting':
     case 'active':
-      return [moved, `${totals} ${done}${covered === 0 ? ` Nothing${weighted(lift)} in the last ${window} days, so there is no blue. The line stays where it was.` : ''}`];
+      return [moved, `${totals}${done}${covered === 0 ? ` Nothing${weighted(lift)} in the last ${window} days, so there is no blue.${stays ? '' : ' The line stays where it was.'}` : ''}`];
   }
 }
 
@@ -221,6 +231,8 @@ export interface SummaryOptions {
   typos?: Mark[];
   /** The same exercise also has working sets without a weight, which are on no map. */
   unweighted?: boolean;
+  /** The page has a last-time line, so its date is not given again. */
+  told?: boolean;
 }
 type SummaryNow = Pick<LiftNow, 'state' | 'lastDone' | 'window'>;
 
@@ -245,7 +257,7 @@ export function bestLine(lift: Lift, t: number, units: Units, { typos = [], unwe
 }
 
 /** What the thick line and the blue say at one moment. Every set named is a corner of one of the two edges. */
-export function summaryWords(lift: Lift, now: SummaryNow, t: number, units: Units, { typos = [], unweighted = false }: SummaryOptions = {}): SummaryWords {
+export function summaryWords(lift: Lift, now: SummaryNow, t: number, units: Units, { typos = [], unweighted = false, told: dated = false }: SummaryOptions = {}): SummaryWords {
   const best = engine.edgeAt(lift, t);
   if (now.lastDone === null || best.length === 0) {
     return { best: { label: '', text: notYet(lift, t) }, lately: { colour: null, label: '', text: '' } };
@@ -255,15 +267,20 @@ export function summaryWords(lift: Lift, now: SummaryNow, t: number, units: Unit
   return {
     best: {
       label: unweighted ? 'Best with weight:' : 'Best:',
-      text: sets.length === 2 ? `heaviest ${sets[0]}, most reps ${sets[1]}` : sets.join(', '),
+      // With the longer label there is no room for more words on a phone. Three sets are listed the same way.
+      text: sets.length === 2 && !unweighted ? `heaviest ${sets[0]}, most reps ${sets[1]}` : sets.join(', '),
     },
-    lately: now.state === 'retired' ? { colour: 'retired', label: 'Retired:', text: `last done ${lastDay(lift, t)}` }
-      : latelyWords(best, engine.tideAt(lift, t, now.window), now, told, unweighted),
+    lately: now.state === 'retired' ? { colour: 'retired', label: 'Retired:', text: retiredWords(lift, now.lastDone, t, dated) }
+      : latelyWords(best, engine.tideAt(lift, t, now.window), now, told, unweighted, dated),
   };
 }
 
-function latelyWords(best: Corner[], recent: Corner[], { lastDone, window }: SummaryNow, told: (c: Corner) => string, unweighted: boolean): SummaryWords['lately'] {
-  const text = recent.length === 0 ? `nothing. Last ${unweighted ? 'with weight' : 'done'} ${date(lastDone!)}`
+/** Sets without a weight can be later than the last-time line, and then their date is still news. */
+const retiredWords = (lift: Lift, lastDone: number, t: number, dated: boolean) =>
+  dated && dayOf(insights.lastDone(lift, t)!) === dayOf(lastDone) ? 'training went on without it' : `last done ${lastDay(lift, t)}`;
+
+function latelyWords(best: Corner[], recent: Corner[], { lastDone, window }: SummaryNow, told: (c: Corner) => string, unweighted: boolean, dated: boolean): SummaryWords['lately'] {
+  const text = recent.length === 0 ? dated ? 'nothing' : `nothing. Last ${unweighted ? 'with weight' : 'done'} ${date(lastDone!)}`
     : sameEdge(recent, best) ? 'level with the best'
     : recent.length === 1 ? `up to ${told(recent[0]!)}`
     : `${told(recent.at(-1)!)} to ${told(recent[0]!)}`;
@@ -298,18 +315,18 @@ export function exampleOf(lift: Lift, t: number, units: Units): { set: Corner; r
   return covers.length === 0 ? null : { set, recent, text: `${setText(set, units)} also covers ${covers.join(' and ')}` };
 }
 
-/** The spot with the most sets by `t`, the heavier one on a tie. */
-export function busiestSpot(lift: Lift, t: number): { set: Corner; sets: number } | null {
-  const spots = new Map<string, { set: Corner; sets: number }>();
+/** The spot with the most sets by `t`, the heavier one on a tie. With `latest`, among those of the lift's latest day. */
+export function busiestSpot(lift: Lift, t: number, latest = false): { set: Corner; sets: number } | null {
+  const spots = new Map<string, { set: Corner; sets: number; day: number }>();
+  let day = 0;
   for (const mark of lift.marks) {
     if (mark.t > t) break;
     const set = cornerOf(lift, mark);
     const id = `${set.kg}x${set.reps}`;
-    const spot = spots.get(id) ?? { set, sets: 0 };
-    spot.sets++;
-    spots.set(id, spot);
+    day = dayOf(mark.t);
+    spots.set(id, { set, sets: (spots.get(id)?.sets ?? 0) + 1, day });
   }
-  return [...spots.values()].sort((a, b) => b.sets - a.sets || b.set.kg - a.set.kg || b.set.reps - a.set.reps)[0] ?? null;
+  return [...spots.values()].filter(spot => !latest || spot.day === day).map(({ set, sets }) => ({ set, sets })).sort((a, b) => b.sets - a.sets || b.set.kg - a.set.kg || b.set.reps - a.set.reps)[0] ?? null;
 }
 
 /** How far back "lately" reaches on this lift, for the notes below its map. */
@@ -338,6 +355,20 @@ export function momentWords(lift: Lift, now: LiftNow, t: number, end: number): s
 export function heaviestWords(lift: Lift, t: number, units: Units): string {
   const top = engine.edgeAt(lift, t).at(-1);
   return top ? `Heaviest ${setText(top, units)}` : '';
+}
+
+/**
+ * The two lines of a card: the heaviest set, and what the latest day added. When that is the same set it is told once, as new ground.
+ * `dated`: the card gives the date of its new ground already, so only the heaviest set is told.
+ */
+export function cardWords(lift: Lift, now: LiftNow, t: number, units: Units, dated: boolean): { heaviest: string; ground: string } {
+  const heaviest = heaviestWords(lift, t, units);
+  const taken = dated ? [] : groundTaken(lift, now, t);
+  if (taken.length === 0) return { heaviest, ground: '' };
+  const top = engine.edgeAt(lift, t).at(-1)!;
+  const others = taken.filter(c => c.kg !== top.kg).map(c => setText(c, units));
+  if (others.length === taken.length) return { heaviest, ground: `New ground: ${list(others.slice(0, 2))}` };
+  return { heaviest: '', ground: `New ground: ${setText(top, units)}, the heaviest set${others.length > 0 ? `, and ${others[0]}` : ''}` };
 }
 
 /** What the lift's latest day added, hardest first: the same rule by which a map shows the accent. */
@@ -400,7 +431,11 @@ export function spotNote(lift: Lift, spot: Corner, t: number, end: number, units
 /** Combinations never done, one rep past the most so far. Facts, so each says what the most has been. Empty when the latest sets were well inside. */
 export interface NextStep { spot: Corner; title: string; fact: string }
 export function justPast(lift: Lift, units: Units, limit = 4): NextStep[] {
-  return engine.dryGround(lift, limit).map(spot => {
+  // The latest sets are those within the lift's own window, so none from before a break. The page counts it from the end of the day.
+  const since = endOfDay(lift.lastT) - insights.tideWindow(lift, lift.lastT) * DAY_MS;
+  // A weight that only a possible typo used is no weight of this lift.
+  const used = new Set(lift.marks.filter(m => !lift.suspects.includes(m)).map(m => cornerOf(lift, m).kg));
+  return engine.dryGround(lift, Infinity, since).filter(spot => used.has(spot.kg)).slice(0, limit).map(spot => {
     const most = insights.atWeight(lift, spot.kg, lift.lastT)?.most ?? 0;
     return { spot, title: setText(spot, units), fact: `Most so far: ${plural(most, 'rep')}` };
   });
@@ -467,10 +502,10 @@ export function breakAt(breaks: Break[], t: number): { day: number; days: number
 
 export type Reason = NotMappedReason | 'hidden' | 'warm-ups' | 'no-sets';
 
-/** Exercises of one session that put nothing on a map, with the reason that holds for that session. `mapped` are the lifts it did put there. */
+/** Exercises of one session that put nothing on a map, with the reason that holds for that session. `mapped` are the keys of the lifts it did put there: a renamed exercise keeps its key, not its title. */
 export function unmappedIn({ exercises }: Workout, mapped: ReadonlySet<string>): { title: string; reason: Reason }[] {
   const byTitle = new Map<string, LiftSet[]>();
-  for (const { title, sets } of exercises) if (!mapped.has(title)) byTitle.set(title, [...(byTitle.get(title) ?? []), ...sets]);
+  for (const { title, templateId, sets } of exercises) if (!mapped.has(keyOf({ title, templateId, sets }))) byTitle.set(title, [...(byTitle.get(title) ?? []), ...sets]);
   return [...byTitle].map(([title, sets]) => {
     const working = sets.filter(s => s.type !== 'warmup');
     const reason: Reason = sets.length === 0 ? 'no-sets'

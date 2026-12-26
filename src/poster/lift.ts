@@ -380,7 +380,7 @@ function foot(sheet: Sheet, colours: Palette, lift: Lift, facts: LiftFacts | nul
   const end = key(sheet, colours, liftKey(colours, facts, moment, request, shown, record), { x: box.x, y: box.y + size * 1.3, w: box.w }, size);
 
   const strip = { x: box.x, y: box.y + box.h - design.strip - size * 0.4, w: box.w, h: design.strip };
-  tideRecord(sheet, colours, [lift], workouts, { from: facts.firstT, to: t }, strip, kind === 'square' ? 0.85 : u, design.points, retired ? colours.muted : colours.shore);
+  tideRecord(sheet, colours, [lift], workouts, { from: facts.firstT, to: t }, strip, kind === 'square' ? 0.85 : u, design.points, request.showBreaks, retired ? colours.muted : colours.shore);
   if (kind === 'square') return;
   sheet.text(tide, box.x, strip.y - size * 0.75, { face: 'slant', size: size * 1.08, fill: colours.ink });
   if (kind !== 'print') return;

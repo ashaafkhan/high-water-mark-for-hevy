@@ -27,7 +27,9 @@ const NOTHING = { local: [], history: 0, session: false };
 
 /** The first set in the open lift's own list, hidden through the page. */
 async function hideASet(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Heavier', exact: true }).click();
+  // One step away and back again is the hardest set of last time.
+  await page.getByRole('button', { name: 'More reps', exact: true }).click();
+  await page.getByRole('button', { name: 'Fewer reps', exact: true }).click();
   await page.locator('.spot-sets summary').click();
   await page.locator('.spot-sets').getByRole('button').first().click();
   await expect(page.getByRole('button', { name: 'Put it back' })).toBeVisible();
@@ -77,6 +79,43 @@ test('every address opens directly and after a reload', async ({ page, hevyFor, 
   await expect(h1(page)).toHaveText(/No page/);
   await page.goto('/sample/lifts?on=2025-11-20');
   await expect(page.locator('.latest')).toHaveText(/^Last session 17.Oct.2025\. Every mark stands\.$/);
+});
+
+test('for a connected account, last time links to its session without the host seeing which', async ({ page, site, hevyFor }) => {
+  await hevyFor('fortyNoEffort');
+  await connect(page);
+  await page.getByRole('link', { name: 'All lifts' }).click();
+  site.requested.length = 0;
+  const outside: string[] = [];
+  page.on('request', r => outside.push(r.url()));
+  // A lift done in the latest session needs no id in its address, so several lifts are opened.
+  const tiles = page.locator('.tile a');
+  const count = await tiles.count();
+  let opened = 0;
+  for (let n = 0; n < Math.min(count, 6); n++) {
+    await tiles.nth(n).click();
+    const lift = (await h1(page).textContent())!;
+    const here = page.url();
+    const link = page.locator('.last-time a');
+    await expect(link).toHaveAttribute('href', /^\/session(#fortyNoEffort-\d+)?$/);
+    if ((await link.getAttribute('href'))!.includes('#')) opened++;
+    await link.click();
+    await expect(page.locator('main')).toContainText(lift);
+    await page.reload();
+    await expect(page.locator('main')).toContainText(lift);
+    await page.goBack();
+    await expect(page).toHaveURL(here);
+    await expect(h1(page)).toHaveText(lift);
+    await page.goBack();
+    await expect(tiles).toHaveCount(count);
+  }
+  expect(opened).toBeGreaterThan(0);
+  expect(site.requested.length).toBeGreaterThan(0);
+  // `since` is when this browser last asked Hevy for changes, not a day of training.
+  for (const address of [...site.requested, ...outside.map(url => new URL(url)).map(url => url.pathname + url.search)].map(a => a.replace(/(\/api\/events\?)since=[^&]+/, '$1'))) {
+    expect(address).not.toMatch(/fortyNoEffort|[?&]on=|\d{4}-\d\d-\d\d|\/session\/|\/lifts\//);
+    if (!address.startsWith('/api/')) expect(address).not.toMatch(/\?/);
+  }
 });
 
 test('a signed-out visitor is sent from private addresses to the first page', async ({ page, hevyFor }) => {
@@ -311,6 +350,25 @@ test('on a phone the whole map, axis included, is above the timeline before anyt
   const map = (await page.locator('canvas.map').boundingBox())!;
   const strip = (await page.locator('.strip').boundingBox())!;
   expect(map.y + map.height).toBeLessThanOrEqual(strip.y);
+});
+
+test('a set hidden in another tab leaves the order of the lifts and the focus on it', async ({ page, context, hevyFor }) => {
+  await hevyFor('empty');
+  await page.goto('/sample/lifts');
+  await settled(page);
+  await page.locator('.order label', { hasText: 'Latest new ground' }).click();
+  const chosen = page.getByRole('radio', { name: 'Latest new ground' });
+  await expect(chosen).toBeFocused();
+  await page.locator('.order').evaluate(el => { el.dataset.old = 'yes'; });
+  const other = await context.newPage();
+  await other.goto('/sample/lifts/lat-pulldown-cable');
+  await settled(other);
+  await hideASet(other);
+  // The page was drawn again.
+  await expect(page.locator('.order[data-old]')).toHaveCount(0);
+  await expect(page.locator('.order')).toHaveCount(1);
+  await expect(chosen).toBeChecked();
+  await expect(chosen).toBeFocused();
 });
 
 test('an ordinary last session leads on to the latest new ground, and keeps its id from the host', async ({ page, site, hevyFor }) => {

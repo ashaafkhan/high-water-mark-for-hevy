@@ -6,7 +6,9 @@ import { button, h, name } from './dom';
 import { engine } from './adapters/engine';
 import { insights } from './adapters/insights';
 import { date, list, plural, setText } from './format';
+import { stepFrom, stepperLabel, stepValues, type Way } from './last-time';
 import { hrefOf } from './router';
+import { typoWords } from './typo';
 import { breakAt, justPast, leadLift, REASONS, type Reason } from './words';
 import type { Corner, Lift, Mark, Units } from '../types';
 
@@ -58,9 +60,9 @@ export function notMapped(book: Book, items: { title: string; reason: Reason }[]
       item.reason === 'hidden' && [' ', h('a', { href: hrefOf({ page: 'data', sample: book.sample }) }, 'Put them back under Your data')]))));
 }
 
-/** Combinations never done, one rep past the most so far, for a place with a single line. They belong to the whole history, not to one session. */
-export function justPastLine(book: Book, lift: Lift, units: Units): HTMLElement | null {
-  if (insights.liftState(lift, book.coast, book.now) === 'retired') return null;
+/** Combinations never done, one rep past the most so far, for a place with a single line. They belong to today's map, so only the lift's latest session has them. */
+export function justPastLine(book: Book, lift: Lift, workoutId: string, units: Units): HTMLElement | null {
+  if (lift.marks.at(-1)!.workoutId !== workoutId || insights.liftState(lift, book.coast, book.now) === 'retired') return null;
   const steps = justPast(lift, units, 3);
   return steps.length === 0 ? null : h('p', { class: 'just-past' }, h('strong', {}, 'Just past the mark'), `, never done yet: ${list(steps.map(s => s.title))}.`);
 }
@@ -99,12 +101,13 @@ export function hiddenNote(book: Book, lift: Lift): HTMLElement | null {
     h('a', { href: hrefOf({ page: 'data', sample: book.sample }), class: 'link inline' }, 'Show hidden sets'));
 }
 
-/** A set far past every earlier one, with nothing near it since. Only the lifter knows whether it is right. */
-export function typoNote(ctx: Context, book: Book, title: string, mark: Mark): HTMLElement {
+/** A set far heavier than every earlier one with nothing near it since, or far lighter than all the others. Only the lifter knows whether it is right. */
+export function typoNote(ctx: Context, book: Book, lift: Lift, mark: Mark): HTMLElement {
+  const { title, text } = typoWords(lift, mark, ctx.prefs.units);
   return h('div', { class: 'typo' },
-    h('p', {}, h('strong', {}, `Possible typo: ${setText(mark, ctx.prefs.units)}. `), 'It is far heavier than every earlier set, and no later set comes near it. Hiding it changes this app only, never Hevy.'),
+    h('p', {}, h('strong', {}, title), ' ', text),
     h('div', { class: 'row' },
-      button('Hide this set', () => hideSet(ctx, book, title, mark), { class: 'btn' }),
+      button('Hide this set', () => hideSet(ctx, book, lift.title, mark), { class: 'btn' }),
       button('It is right', () => {
         book.keep(mark);
         ctx.announce('Noted. This set stays on the map.');
@@ -120,18 +123,11 @@ export interface Steppers {
   focus(): void;
 }
 
-/** Moves the picked spot one weight or one rep at a time. The way to the map for keyboards, switches and thumbs. */
+/** Moves the picked spot one weight or one rep at a time, from `start` while nothing is picked. The way to the map for keyboards, switches and thumbs. */
 export function steppers(lift: Lift, mostReps: number, start: () => Corner, onPick: (spot: Corner) => void, onLimit: (text: string) => void): Steppers {
   let spot: Corner | null = null;
-  const columnOf = (kg: number) => Math.max(0, lift.weights.findLastIndex(w => w <= kg + 0.05));
-  const step = (label: string, sign: string, atLimit: string, moved: (from: { column: number; reps: number }) => { column: number; reps: number }) => {
-    const next = () => {
-      const from = spot ?? start();
-      const at = { column: columnOf(from.kg), reps: from.reps };
-      const to = spot ? moved(at) : at;
-      const inside = to.column >= 0 && to.column < lift.weights.length && to.reps >= 1 && to.reps <= mostReps;
-      return inside ? { kg: lift.weights[to.column]!, reps: to.reps } : null;
-    };
+  const step = (label: string, sign: string, atLimit: string, way: Way) => {
+    const next = () => stepFrom(lift, mostReps, spot ?? start(), way);
     const el = button(sign, () => {
       const to = next();
       if (to) onPick(to);
@@ -139,21 +135,25 @@ export function steppers(lift: Lift, mostReps: number, start: () => Corner, onPi
     }, { class: 'square', 'aria-label': label });
     return { el, check: () => el.setAttribute('aria-disabled', String(next() === null)) };
   };
-  const lighter = step('Lighter', '−', 'Lightest weight on this map.', ({ column, reps }) => ({ column: column - 1, reps }));
-  const heavier = step('Heavier', '+', 'Heaviest weight on this map.', ({ column, reps }) => ({ column: column + 1, reps }));
-  const fewer = step('Fewer reps', '−', 'One rep is the lowest.', ({ column, reps }) => ({ column, reps: reps - 1 }));
-  const more = step('More reps', '+', 'The highest rep count on this map.', ({ column, reps }) => ({ column, reps: reps + 1 }));
-  const kg = h('span', { class: 'step-value' });
-  const reps = h('span', { class: 'step-value' });
+  const lighter = step('Lighter', '−', 'Lightest weight on this map.', 'lighter');
+  const heavier = step('Heavier', '+', 'Heaviest weight on this map.', 'heavier');
+  const fewer = step('Fewer reps', '−', 'One rep is the lowest.', 'fewer');
+  const more = step('More reps', '+', 'The highest rep count on this map.', 'more');
+  const kgText = h('span', { class: 'step-value' });
+  const repsText = h('span', { class: 'step-value' });
+  const el = h('div', { class: 'steppers', role: 'group' },
+    h('div', { class: 'stepper' }, lighter.el, kgText, heavier.el),
+    h('div', { class: 'stepper' }, fewer.el, repsText, more.el));
   return {
-    el: h('div', { class: 'steppers', role: 'group', 'aria-label': 'Look up a weight and rep count' },
-      h('div', { class: 'stepper' }, lighter.el, kg, heavier.el),
-      h('div', { class: 'stepper' }, fewer.el, reps, more.el)),
+    el,
     set(next, units) {
       spot = next;
-      const [weightText, repsText] = next ? setText(next, units).split('×').map(s => s.trim()) : ['Weight', 'Reps'];
-      kg.textContent = weightText!;
-      reps.textContent = next ? `${repsText} ${next.reps === 1 ? 'rep' : 'reps'}` : repsText!;
+      const from = start();
+      const { weight, reps } = stepValues(next ?? from, units);
+      kgText.textContent = weight;
+      repsText.textContent = reps;
+      el.classList.toggle('waiting', next === null);
+      el.setAttribute('aria-label', stepperLabel(next ? null : from, units));
       for (const { check } of [lighter, heavier, fewer, more]) check();
     },
     focus: () => heavier.el.focus({ preventScroll: true }),

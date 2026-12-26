@@ -52,8 +52,9 @@ export interface Engine {
   /**
    * Never done: one rep more than the most so far at a used weight, one entry per weight, nearest to the latest sets first.
    * Only steps within one weight step and three reps of a set from the last three training days, so it can be empty.
+   * With `since`, sets at or before that time do not count as recent.
    */
-  dryGround(lift: Lift, limit?: number): Corner[];
+  dryGround(lift: Lift, limit?: number, since?: number): Corner[];
   sessionReport(coast: Coast, workouts: Workout[], workoutId: string): SessionReport | null;
   markId(m: Mark): string;
 }

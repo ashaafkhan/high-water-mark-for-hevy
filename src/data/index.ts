@@ -12,7 +12,7 @@ export interface Source extends DataSource {
   session(): Promise<Session & { unanswered?: true }>;
   /** One quiet request that reaches Hevy. False when Hevy refused it for good, and the saved copy is then gone. */
   stillAllowed(): Promise<boolean>;
-  /** The copy in this browser, without asking anybody. A copy too old to keep is deleted instead. */
+  /** The copy in this browser, without asking anybody. A copy that is too old to keep or damaged is deleted instead. */
   saved(): Promise<SavedHistory | null>;
 }
 

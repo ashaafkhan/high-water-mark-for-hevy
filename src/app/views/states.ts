@@ -34,7 +34,7 @@ export function emptyView(ctx: Context): View {
 /** Workouts, but none with a weight and a rep count. */
 export function unmappableView(book: Book): View {
   const others = book.notMapped.filter(n => n.reason !== 'hidden');
-  const view = book.hidden.length > 0 ? page(others.length === 0 ? 'Every set is hidden' : 'Every set for a map is hidden', ['Put sets back under Your data to draw the map again.'], [h('a', { href: hrefOf({ page: 'data', sample: book.sample }), class: 'btn strong' }, 'Your data')]) : page('Nothing here goes on a map', [
+  const view = book.hiddenMarks().length > 0 ? page(others.length === 0 ? 'Every set is hidden' : 'Every set for a map is hidden', ['Put sets back under Your data to draw the map again.'], [h('a', { href: hrefOf({ page: 'data', sample: book.sample }), class: 'btn strong' }, 'Your data')]) : page('Nothing here goes on a map', [
     `${plural(book.coast.workouts, 'session')} read, ${date(book.coast.firstT)} to ${date(book.coast.lastT)}. ${whyNothing(book.notMapped.map(n => n.reason))}`,
   ], [sampleLink('See the sample')]);
   const list = notMapped(book, book.notMapped);
@@ -45,7 +45,7 @@ export function unmappableView(book: Book): View {
 /** The lift is still there, but nothing of it may be drawn. */
 export function allHiddenView(ctx: Context, book: Book, lift: Lift): View {
   const marks = book.hiddenMarks().map(m => m.mark).filter(m => lift.marks.includes(m));
-  return page(`All sets of ${lift.title.trim() || 'Untitled'} are hidden`, [`${plural(marks.length, 'set')} left out of the maps here. Hevy is unchanged.`], [
+  const view = page(`All sets of ${lift.title.trim() || 'Untitled'} are hidden`, [`${plural(marks.length, 'set')} left out of the maps here. Hevy is unchanged.`], [
     button('Put it back', () => {
       for (const mark of marks) book.hide(mark, false);
       ctx.announce('The lift is back on the maps.');
@@ -53,6 +53,8 @@ export function allHiddenView(ctx: Context, book: Book, lift: Lift): View {
     }, { class: 'btn strong', 'data-undo': true }),
     h('a', { href: hrefOf({ page: 'lifts', sample: book.sample }), class: 'btn' }, 'All lifts'),
   ]);
+  // Browsers keep page titles after a disconnect, so for a connected account they name no lift.
+  return book.sample ? view : { ...view, title: 'One lift' };
 }
 
 export function missingView(ctx: Context, title = 'No page at this address', text = 'The address may be mistyped or out of date.'): View {
