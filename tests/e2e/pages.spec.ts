@@ -115,7 +115,10 @@ test('robots.txt names the sitemap, which lists the four pages by their own addr
   }
 });
 
-test('the preview picture is there, in the size its tags give', async ({ page }) => {
+test('the preview picture is there, in the size its tags give', async ({ page, request }) => {
+  const picture = await request.get(SHARE.file);
+  expect(picture.headers()['content-type']).toBe('image/jpeg');
+  expect((await picture.body()).length).toBeLessThan(300_000);
   await page.goto('/how');
   const size = await page.evaluate(async src => {
     const image = new Image();
@@ -133,13 +136,14 @@ test('the start page says what the map tells, and its words move nothing when th
   await page.route('**/sample.json', async route => { await held; await route.continue(); });
   await page.goto('/');
   const tells = page.locator('section.cartouche').first();
-  const count = tells.getByText(/^311 of 592.sessions/);
+  const count = tells.getByText(/^311.sessions/);
   await expect(tells.getByRole('heading')).toHaveText('What the map tells you');
   await expect(count).toBeHidden();
+  await expect(tells.getByText('See one of them')).toBeHidden();
   const before = (await tells.boundingBox())!.height;
   release();
   await expect(count).toBeVisible();
-  await expect(tells.locator('dt')).toHaveText(['Every rep record', 'Progress without a new heaviest weight', 'What you did lately']);
+  await expect(tells.locator('dt')).toHaveText(['Every rep record', 'What it notices', 'What you did lately']);
   expect((await tells.boundingBox())!.height).toBe(before);
 });
 

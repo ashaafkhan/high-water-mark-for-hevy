@@ -10,7 +10,7 @@ import { connect, h1, expect, settled, test, type Site } from './site';
 const OUT = process.env.SHOTS_DIR ?? join(tmpdir(), 'hwm-shots');
 const ONLY = new RegExp(process.env.SHOTS_ONLY ?? '.');
 const EVERY_SIZE = {
-  phone: { width: 390, height: 844 }, small: { width: 360, height: 640 }, tablet: { width: 768, height: 1024 },
+  phone: { width: 390, height: 844 }, small: { width: 360, height: 640 }, short: { width: 390, height: 664 }, tablet: { width: 768, height: 1024 },
   laptop: { width: 1280, height: 800 }, desk: { width: 1440, height: 900 },
 };
 const wanted = (process.env.SHOTS_SIZES ?? 'phone,laptop').split(',');
@@ -49,6 +49,20 @@ const SHOTS: Shot[] = [
   { name: 'sample-lifts-small', path: '/sample/lifts', async act(page) { await page.setViewportSize({ width: 320, height: 568 }); await page.reload(); await settled(page); } },
   { name: 'sample-lift-forced', path: LAT, async act(page) { await page.emulateMedia({ forcedColors: 'active' }); } },
   { name: 'sample-session-latest', path: '/sample/session', async act(page) { await page.getByRole('link', { name: /^Latest session/ }).click(); await expect(page.locator('.kicker')).toContainText('24'); } },
+  { name: 'own-600-lifts-story', as: 'sixHundred', path: '/lifts', async act(page) { await page.locator('.story').evaluate(el => el.scrollIntoView({ block: 'center' })); } },
+  { name: 'sample-lifts-trained', path: '/sample/lifts', async act(page) { await page.locator('.called').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 70)); } },
+  { name: 'sample-lifts-ground', path: '/sample/lifts', async act(page) { await page.locator('.order label', { hasText: 'Latest new ground' }).click(); await page.locator('.called').evaluate(el => scrollTo(0, el.getBoundingClientRect().top + scrollY - 70)); } },
+  { name: 'sample-lifts-ground-end', path: '/sample/lifts', async act(page) { await page.locator('.order label', { hasText: 'Latest new ground' }).click(); await page.locator('.tiles-current .tile').last().evaluate(el => el.scrollIntoView({ block: 'center' })); } },
+  { name: 'landing-notices', path: '/', async act(page) { await expect(page.getByRole('button', { name: 'Connect Hevy' })).toBeEnabled(); await settled(page); await page.getByText('What it notices').evaluate(el => el.scrollIntoView({ block: 'center' })); } },
+  { name: 'sample-session-two-sets', path: '/sample/session/sample-0304', async act(page) { await page.locator('.log-new-ground').evaluate(el => el.scrollIntoView({ block: 'center' })); } },
+  { name: 'sample-session-quiet', path: '/sample/session/sample-0574' },
+  { name: 'sample-session-quiet-full', path: '/sample/session/sample-0574', full: true },
+  { name: 'sample-session-typo', path: '/sample/session', async act(page) { const row = page.locator('.log-row', { hasText: 'Chest Press (Machine)' }); await row.evaluate(el => el.scrollIntoView({ block: 'center' })); } },
+  { name: 'sample-session-typo-open', path: '/sample/session', async act(page) { const row = page.locator('.log-row', { hasText: 'Chest Press (Machine)' }); await row.locator('summary').click(); await row.evaluate(el => el.scrollIntoView({ block: 'center' })); } },
+  { name: 'sample-session-return', path: '/sample/session', async act(page) { const id = await page.evaluate(async () => (await (await fetch('/sample.json')).json() as { id: string; start: string }[]).find(w => w.start.startsWith('2025-12-01'))!.id); await page.goto(`/sample/session/${id}`); await settled(page); } },
+  { name: 'sample-lift-return', path: '/sample/lifts/lateral-raise-dumbbell?on=2025-12-05', async act(page) { await page.locator('.state').evaluate(el => el.scrollIntoView({ block: 'center' })); } },
+  { name: 'sample-lift-typo', path: '/sample/lifts/chest-press-machine' },
+  { name: 'poster-breaks', path: '/sample/lifts?on=2025-11-20', async act(page) { await button('Make a poster')(page); await expect(page.locator('.poster-view img')).toBeVisible({ timeout: 20_000 }); await page.getByRole('checkbox', { name: 'Show breaks in training' }).check(); await expect(page.locator('.poster-view img')).toHaveAttribute('alt', /45-day/, { timeout: 20_000 }); } },
   { name: 'poster-session', path: '/sample/session', async act(page) { await button('Make a poster of this session')(page); await expect(page.locator('.poster-view img')).toBeVisible({ timeout: 20_000 }); } },
   { name: 'sample-lifts', path: '/sample/lifts' },
   { name: 'sample-lifts-full', path: '/sample/lifts', full: true },
@@ -59,6 +73,8 @@ const SHOTS: Shot[] = [
   { name: 'sample-lift-dots', path: '/sample/lifts/leg-press-machine' },
   { name: 'sample-lift-long-name', path: '/sample/lifts/back-extension-weighted-hyperextension' },
   { name: 'sample-lift-picked', path: LAT, act: pickSpot },
+  { name: 'sample-lift-two-line-summary', path: '/sample/lifts/preacher-curl-machine' },
+  { name: 'sample-lift-text-200', path: LAT, full: true, async act(page) { await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; }); await page.waitForTimeout(300); } },
   { name: 'sample-lift-break', path: `${LAT}?on=2025-11-20` },
   { name: 'sample-lift-early', path: `${LAT}?on=2024-06-20` },
   { name: 'sample-lift-retired', path: '/sample/lifts', async act(page) { await page.locator('.tiles-retired summary').click(); await page.locator('.tiles-retired .tile a').first().click(); await expect(page.locator('canvas.map')).toBeVisible(); } },
