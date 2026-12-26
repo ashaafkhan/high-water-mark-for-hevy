@@ -46,6 +46,8 @@ let updating = false;
 /** The last time Hevy was asked, or tried. */
 let askedAt = 0;
 let addressTimer = 0;
+/** When the day of the timeline was last written into the address. */
+let dayWritten = -Infinity;
 /** Counts how often a connection ended in this tab. Work that began before the last end must leave everything alone. */
 let visit = 0;
 /** Changes from Hevy that wait until the reader asks for them, because the page is in use. */
@@ -71,7 +73,12 @@ const shell = createShell(prefs, {
     if (!waiting) return;
     takeWaiting();
     if (route.page === 'session') go({ page: 'session', sample: false });
-    else show('fresh');
+    else {
+      show('fresh');
+      // The button that was pressed is gone.
+      shell.main.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+      shell.announce('Updated.');
+    }
   },
 });
 
@@ -96,12 +103,10 @@ const context: Context = {
   remember(on) {
     if (route.on === on) return;
     route = { ...route, on };
-    // Browsers limit how often an address may change, so it follows once the timeline rests.
-    clearTimeout(addressTimer);
-    const settled = route;
-    addressTimer = window.setTimeout(() => {
-      if (route === settled) history.replaceState(history.state, '', hrefOf(route));
-    }, 300);
+    // Browsers limit how often an address may change, so it follows about once a second, and once the timeline rests.
+    forgetDay();
+    if (performance.now() - dayWritten >= 1000) writeDay();
+    else addressTimer = window.setTimeout(writeDay, 300);
   },
   redraw: () => refresh(),
   async loadSample() {
@@ -216,6 +221,7 @@ function placeOf(el: Element | null): string | null {
   if (!el) return null;
   if (el.closest('.strip')) return el.matches('input') ? '.strip input' : el.matches('.play') ? '.strip .play' : null;
   if (!shell.main.contains(el)) return null;
+  if (el.matches('input[type="radio"]')) return `main input[name="${CSS.escape((el as HTMLInputElement).name)}"]:checked`;
   const row = el.matches('summary') && el.closest<HTMLElement>('details[data-keep]');
   if (row) return `main details[data-keep="${CSS.escape(row.dataset.keep!)}"] > summary`;
   return el.matches('a[href]') ? `main a[href="${CSS.escape(el.getAttribute('href')!)}"]` : null;
@@ -230,8 +236,19 @@ function refresh() {
 
 // ---------- Moving between addresses ----------
 
-function go(next: Route, { replace = false } = {}) {
+function forgetDay() {
   clearTimeout(addressTimer);
+  addressTimer = 0;
+}
+function writeDay() {
+  forgetDay();
+  dayWritten = performance.now();
+  history.replaceState(history.state, '', hrefOf(route));
+}
+
+function go(next: Route, { replace = false } = {}) {
+  // Back then returns to the day that was shown, also from the middle of a replay.
+  if (addressTimer !== 0) writeDay();
   if (leaveDialog()) replace = true;
   if (replace) history.replaceState({ y: 0 }, '', hrefOf(next));
   else {
@@ -278,7 +295,7 @@ document.addEventListener('click', event => {
 });
 history.scrollRestoration = 'manual';
 addEventListener('popstate', event => {
-  clearTimeout(addressTimer);
+  forgetDay();
   if (handleStep()) return;
   arrive((event.state as { y?: number } | null)?.y ?? 0);
 });
@@ -334,8 +351,13 @@ function openOwn(): Promise<void> {
     if (mine !== visit) return;
     if (saved && own.status === 'waiting') {
       updating = true;
-      accept(saved.workouts, saved, false);
-      settle();
+      try {
+        accept(saved.workouts, saved, false);
+        settle();
+      } catch (error) {
+        // Asking Hevy below ends in maps or in a page with a button, never in endless loading.
+        console.error(error);
+      }
     }
     await checkSession();
     if (mine === visit && session?.mode === 'connected') await update();

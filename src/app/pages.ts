@@ -34,15 +34,17 @@ export const SHARE = {
   alt: 'Map of one lift by weight and reps: a blue area done lately, a green area done before, and open ground never done.',
 } as const;
 
+export const LEDE = 'Hevy lists your heaviest weight for each rep count. This draws those records as one shape, with the date you reached each part and how much of it you matched lately.';
+
 /** What the map tells, on the start page. The second item is followed there by the count of the sample. */
 export const TELLS = {
   record: ['Every rep record', 'A rep record, or rep PR, is the most reps you have done at a weight or heavier. The thick line joins them all. An estimated one-rep max keeps a single number.'],
-  progress: ['Progress without a new heaviest weight', 'In this sample, '],
+  notices: ['What it notices', 'In this sample, '],
   lately: ['What you did lately', 'Blue is the last 14 to 28 days, set by how often you train the lift. Green was reached before that.'],
 } as const;
 
-/** The words of groundStory for the sample. A unit test counts them again. */
-export const SAMPLE_GROUND = '311 of 592 sessions took new ground. In 205 of them, no lift that took it had a new heaviest weight.';
+/** What quietWords says of the sample. A unit test counts it again. */
+export const SAMPLE_GROUND = '311 sessions took new ground. In 41 of them, none of those sets was a new best for weight, set volume or estimated max.';
 
 export interface PageText {
   h1: string;
@@ -54,9 +56,9 @@ export const TEXTS: Readonly<Record<string, PageText>> = {
   [HOME.path]: {
     h1: 'A map of how far each lift has reached.', link: 'Start page',
     paragraphs: [
-      'The most reps you have done at every weight, what you did lately, and the day you first got there.',
+      LEDE,
       TELLS.record[1],
-      TELLS.progress[1] + SAMPLE_GROUND,
+      TELLS.notices[1] + SAMPLE_GROUND,
       TELLS.lately[1],
     ],
   },
@@ -75,7 +77,6 @@ export const TEXTS: Readonly<Record<string, PageText>> = {
       "One real lifter's log to 24 Dec 2026. Each stretch of coast is one lift. The further it runs from the middle bar, the more reps.",
       '8 matched or beat a best in the last 14 days.',
       'Latest new ground: Triceps Rope Pushdown, 40 kg × 20, on 21 Dec 2026.',
-      SAMPLE_GROUND,
     ],
   },
   [LIFT.path]: {
