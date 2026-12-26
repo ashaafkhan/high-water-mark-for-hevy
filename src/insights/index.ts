@@ -359,7 +359,7 @@ function furtherSets(lift: Lift, [named, ...others]: Mark[]): Mark[] {
 
 const isHarder = ({ lift, sets }: Entry, set: Mark) => Number(harderSets(lift, sets).includes(set));
 
-/** One set for each lift that took new ground. A drop set or one of a lift's easier sets leads only when no other lift has better. */
+/** One set for each lift that took new ground, by the sets `setsOf` gives. A drop set or one of a lift's easier sets leads only when no other lift has better. */
 function newGround(entries: Entry[], setsOf: (entry: Entry) => Mark[]): Lead | null {
   const taken = entries.filter(e => e.status === 'new-ground');
   const candidates = taken.map(entry => ({ entry, fresh: freshSets(entry, setsOf(entry)) })).filter(({ fresh }) => fresh.length > 0);
@@ -368,7 +368,7 @@ function newGround(entries: Entry[], setsOf: (entry: Entry) => Mark[]): Lead | n
   const { entry: { lift, edge }, fresh } = pick;
   return {
     kind: 'new-ground', liftKey: lift.key, set: fresh[0]!, alsoNew: furtherSets(lift, fresh),
-    previousEdge: edge.map(c => ({ ...c })), otherLifts: taken.length - 1,
+    previousEdge: edge.map(c => ({ ...c })), otherLifts: candidates.length - 1,
   };
 }
 
@@ -491,7 +491,9 @@ function lead(report: SessionReport, coast: Coast): Lead {
     ?? onceBest(tops, report.t)
     ?? matched(tops, report.t)
     ?? newGround(read, e => e.suspects)
-    ?? chartingLead(charting);
+    ?? chartingLead(charting)
+    // Nothing but a slip far too light, which stands on the map well inside the line.
+    ?? matched(topSets(read.map(e => ({ ...e, sets: e.suspects })), report.t), report.t);
   return found ?? { kind: 'nothing-mapped' };
 }
 

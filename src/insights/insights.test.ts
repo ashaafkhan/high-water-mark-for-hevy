@@ -296,6 +296,14 @@ describe('lead', () => {
     expect(leadOf(w, 'w3')).toMatchObject({ kind: 'matched', set: { kg: 50 }, firstDate: at(0) });
     expect(leadOf([...w.slice(0, 3), workout('w3', at(3), exercise('Bench', [500, 5]))], 'w3')).toMatchObject({ kind: 'new-ground', set: { kg: 500 } });
   });
+  it('does not count a lift whose only new set is a likely typo', () => {
+    const w = [0, 1, 2, 3].map(d => workout(`w${d}`, at(d), exercise('Bench', [50, 5 + d]), exercise('Press', [d === 3 ? 700 : 40, 8])));
+    expect(leadOf(w, 'w3')).toMatchObject({ kind: 'new-ground', liftKey: 'title:bench', otherLifts: 0 });
+  });
+  it('leads with a slip far too light when the session has nothing else', () => {
+    const w = [1, 3, 5, 7, 9].map(d => workout(`w${d}`, at(d), exercise('Press', d === 9 ? [7, 8] : [40, 10])));
+    expect(leadOf(w, 'w9')).toMatchObject({ kind: 'matched', set: { kg: 7, reps: 8 }, firstDate: at(1), onMark: false, timesToday: 1 });
+  });
   it('says when a set done today was once new ground, and how often it was done today', () => {
     const w = oldMark(70, [50, 8], [50, 8], [50, 7]);
     expect(leadOf(w, 'now')).toMatchObject({ kind: 'once-best', set: { kg: 50, reps: 8 }, date: at(3), timesToday: 2, lastMatched: at(4), easier: null });
@@ -418,7 +426,13 @@ describe('lead', () => {
         expect(lead.alsoNew.every(m => fresh.includes(m) && !reaches(lead.set, m))).toBe(true);
         const normal = fresh.filter(m => m.type !== 'dropset' && !lift.suspects.includes(m));
         if (normal.length > 0) expect(load(lead.set)).toBeGreaterThanOrEqual(Math.max(...normal.map(load)) - 0.2);
-        expect(lead.otherLifts).toBe(statuses.filter(s => s === 'new-ground').length - 1);
+        const called = report.lifts.filter(l => l.status === 'new-ground').filter(({ key }) => {
+          const { marks, suspects } = coast.lifts.find(l => l.key === key)!;
+          const doubted = suspects.includes(lead.set);
+          const earlier = marks.filter(m => m.t < report.t);
+          return marks.some(m => m.workoutId === w.id && suspects.includes(m) === doubted && !earlier.some(b => reaches(b, m)));
+        });
+        expect(lead.otherLifts).toBe(called.length - 1);
         expect(lead.previousEdge).toEqual(engine.edgeAt(lift, report.t - 1));
       } else if (lead.kind === 'once-best') {
         expect(daysApart(dayText(lead.date), dayText(report.t))).toBeGreaterThanOrEqual(60);
