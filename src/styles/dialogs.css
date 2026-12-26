@@ -41,6 +41,6 @@ dialog::backdrop { background: #0b151ccc; }
   .choices input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
   .tabs [aria-current]::after, .tl-hand, .tl-hand::after, .tl-bar, .tl-tick::before { forced-color-adjust: none; background: CanvasText; }
   .log-row summary::before, .log-row summary::after, .plain li::before { forced-color-adjust: none; background: LinkText; }
-  .units [aria-pressed='true'] { color: Highlight; }
+  .units [aria-pressed='true'], .order input:checked + span { color: Highlight; }
   .play { outline: 1px solid ButtonText; outline-offset: -1px; }
 }
