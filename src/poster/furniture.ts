@@ -24,7 +24,7 @@ export const PALETTES: Record<Theme, Palette> = {
   },
 };
 
-export interface Request { kind: Kind; t: number; units: Units; theme: Theme; caption?: string; address: string; summary?: SummaryOptions }
+export interface Request { kind: Kind; t: number; units: Units; theme: Theme; caption?: string; address: string; summary?: SummaryOptions; showBreaks?: boolean }
 /** What a design needs to know about its sheet. `u` scales line weights and small type. */
 export interface Spec { w: number; h: number; u: number; size: string; edge: number; foot: number; band: number; bar: number }
 export const SPECS: Record<Kind, Spec> = {
@@ -180,8 +180,8 @@ export function rhumbs(sheet: Sheet, colours: Palette, at: { x: number; y: numbe
   }), { stroke: colours.ink, 'stroke-width': width, opacity: 0.14 }));
 }
 
-/** The whole history in one strip: ground reached, the tide over it, and the longest finished breaks. Nothing for a single day. */
-export function tideRecord(sheet: Sheet, colours: Palette, lifts: Lift[], workouts: Workout[], span: { from: number; to: number }, box: Box, u: number, points: number, land = colours.shore) {
+/** The whole history in one strip: ground reached, the tide over it, and, when asked for, the longest finished breaks. Nothing for a single day. */
+export function tideRecord(sheet: Sheet, colours: Palette, lifts: Lift[], workouts: Workout[], span: { from: number; to: number }, box: Box, u: number, points: number, showBreaks = false, land = colours.shore) {
   const { from, to } = span;
   const label = 19 * u;
   if (dayOf(from) === dayOf(to)) return;
@@ -222,6 +222,7 @@ export function tideRecord(sheet: Sheet, colours: Palette, lifts: Lift[], workou
   }
   sheet.rect({ x: chart.x, y: base, w: chart.w, h: bar }, { fill: 'none', stroke: colours.ink, 'stroke-width': u });
 
+  if (!showBreaks) return;
   const placed: [number, number][] = [];
   for (const pause of breaks(workouts, to).filter(b => !b.ongoing && b.to > from && b.days >= 21).sort((a, b) => b.days - a.days)) {
     const [a, b] = [x(Math.max(from, pause.from)), x(pause.to)];

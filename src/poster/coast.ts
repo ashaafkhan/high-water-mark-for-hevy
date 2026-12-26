@@ -14,9 +14,9 @@ interface Design {
   names: number; nameSizes: number[]; sub: number; tidelines: number; points: number;
 }
 const DESIGNS: Record<Kind, Design> = {
-  story: { limit: 20, channels: 2, foot: 262, strip: 150, pad: 36, top: 122, title: [150, 130, 112, 96], note: 27, rose: 158, scale: 20, key: 20, names: 116, nameSizes: [25, 23, 21, 19], sub: 18, tidelines: 1, points: 260 },
-  square: { limit: 10, channels: 1, foot: 158, strip: 100, pad: 28, top: 46, title: [104, 92, 80, 68], note: 23, rose: 98, scale: 18, key: 17.5, names: 96, nameSizes: [23, 21, 19, 17], sub: 16.5, tidelines: 1, points: 260 },
-  print: { limit: 36, channels: 3, foot: 545, strip: 300, pad: 90, top: 130, title: [340, 300, 260], note: 62, rose: 390, scale: 40, key: 38, names: 156, nameSizes: [42, 38, 34], sub: 31, tidelines: 2, points: 500 },
+  story: { limit: 20, channels: 2, foot: 262, strip: 150, pad: 36, top: 122, title: [150, 130, 112, 96], note: 27, rose: 158, scale: 20, key: 20, names: 120, nameSizes: [25, 23, 21, 19], sub: 18, tidelines: 1, points: 260 },
+  square: { limit: 10, channels: 1, foot: 158, strip: 100, pad: 28, top: 46, title: [104, 92, 80, 68], note: 23, rose: 98, scale: 18, key: 17.5, names: 100, nameSizes: [23, 21, 19, 17], sub: 16.5, tidelines: 1, points: 260 },
+  print: { limit: 36, channels: 3, foot: 545, strip: 300, pad: 90, top: 130, title: [340, 300, 260], note: 62, rose: 390, scale: 40, key: 38, names: 164, nameSizes: [42, 38, 34], sub: 31, tidelines: 2, points: 500 },
 };
 const MAX_REPS = 26;
 
@@ -24,7 +24,7 @@ interface Bay { facts: LiftFacts; x: number; w: number }
 interface Shore { bays: Bay[]; base: number; up: -1 | 1 }
 
 export function coastPoster(faces: Faces, coast: Coast, workouts: Workout[], request: Request): string {
-  const { kind, t, theme, caption, address, units } = request;
+  const { kind, t, theme, caption, address, units, showBreaks } = request;
   const [spec, full, colours] = [SPECS[kind], DESIGNS[kind], PALETTES[theme]];
   const { u, band, bar } = spec;
   const sheet = new Sheet(spec.w, spec.h, faces, 1);
@@ -41,13 +41,13 @@ export function coastPoster(faces: Faces, coast: Coast, workouts: Workout[], req
   const roseAt = { x: map.x + map.w - pad - design.rose, y: map.y + design.top + design.rose * 1.12 - note, r: design.rose };
   const dated = hasRose(facts.trained);
   const textWidth = (dated ? roseAt.x - design.rose : map.x + map.w) - pad - left;
-  const words = titleWords(facts, t);
+  const words = titleWords(facts, t, showBreaks);
   const title = sheet.fit(words.title, textWidth, 2, design.title, 'bold');
   const notes = words.notes.flatMap(text => sheet.wrap(text, textWidth, 4, { face: 'slant', size: note }));
   const captionLines = caption ? sheet.wrap(caption, textWidth, 2, { face: 'slant', size: note }) : [];
   const titleTop = map.y + design.top + note * 0.55;
   const notesTop = titleTop + title.size * 0.9 * title.lines.length + note * 0.75;
-  const headerEnd = Math.max(notesTop + (notes.length + captionLines.length * 1.1) * note * 1.32, dated ? roseEnd(roseAt, design.key * 0.95, roseNotes(facts.trained, facts.newGround, t).length) + note * 0.3 : 0);
+  const headerEnd = Math.max(notesTop + (notes.length + captionLines.length * 1.1) * note * 1.32 + note * 0.7, dated ? roseEnd(roseAt, design.key * 0.95, roseNotes(facts.trained, facts.newGround, t).length) + note * 0.3 : 0);
 
   sheet.rect(map, { fill: colours.land });
   rhumbs(sheet, colours, dated ? roseAt : { x: map.x + map.w, y: map.y }, map, 0.9 * u);
@@ -82,32 +82,34 @@ export function coastPoster(faces: Faces, coast: Coast, workouts: Workout[], req
   return sheet.finish(spec.size, `${words.title}, ${dateText(t)}`, describe(facts, t));
 }
 
-function titleWords(facts: CoastFacts, t: number): { kicker: string; title: string; notes: string[] } {
+function titleWords(facts: CoastFacts, t: number, showBreaks = false): { kicker: string; title: string; notes: string[] } {
   const { shown, workouts, firstT, lastT, pause, wet, wetAnywhere } = facts;
   const stays = 'Every high-water mark stays where it was.';
   if (!shown.length) return { kicker: dateText(t), title: 'Nothing charted yet', notes: ['The chart starts with the first set that has a weight and a rep count.'] };
   const span = dayOf(firstT) === dayOf(lastT) ? dateText(firstT) : `${dateText(firstT)} to ${dateText(lastT)}`;
-  const some = selectionWords(facts);
-  const rule = shown.length > 1 ? 'Each stretch of coast is one lift. Further from the middle bar means more reps.' : '';
-  if (!wetAnywhere && pause && !pause.ongoing) {
+  const rule = shown.length > 1 ? 'Each stretch is one lift. Further from the middle bar means more reps.' : '';
+  if (showBreaks && !wetAnywhere && pause && !pause.ongoing) {
     return {
       kicker: `Day ${pause.day} of a`, title: `${pause.days}-day\u00a0break`,
-      notes: [`No workout between ${dateText(pause.from)} and ${dateText(pause.to)}. ${stays}`, `${plural(workouts, 'workout')} before it, from ${dateText(firstT)}.`, some, rule].filter(Boolean),
+      notes: [`No workout between ${dateText(pause.from)} and ${dateText(pause.to)}. ${stays}`, `${plural(workouts, 'workout')} before it, from ${dateText(firstT)}.`, selectionWords(facts), rule].filter(Boolean),
     };
   }
   // A retired lift was put down while training went on, so it is not one that is waiting.
   const inUse = shown.filter(f => f.state !== 'retired').length;
-  const lately = !wetAnywhere || shown.length === 1 || !hasRose(facts.trained) ? ''
-    : wet === inUse ? (inUse === shown.length ? 'All were trained lately.' : 'All in use were trained lately.')
+  const told = Boolean(wetAnywhere) && shown.length > 1 && hasRose(facts.trained);
+  const all = told && wet === inUse && inUse === shown.length;
+  const some = selectionWords(facts, all);
+  const lately = !told || (all && some) ? ''
+    : wet === inUse ? (all ? 'All were trained lately.' : 'All in use were trained lately.')
     : `${wet} of the ${inUse}${inUse === shown.length ? '' : ' in use'} ${wet === 1 ? 'was' : 'were'} trained lately.`;
   return {
     kicker: 'A chart of', title: plural(shown.length, 'lift'),
-    notes: [rule, `${rule ? 'Every' : 'and every'} weight and rep count matched or beaten in ${plural(workouts, 'workout')}, ${span}.`, [some, lately].filter(Boolean).join(' '), wetAnywhere ? '' : `Last workout ${dateText(lastT)}. ${stays}`].filter(Boolean),
+    notes: [rule, `${rule ? '' : 'and every weight and rep count matched or beaten in '}${plural(workouts, 'workout')}, ${span}.`, [some, lately].filter(Boolean).join(' '), wetAnywhere ? '' : `Last workout ${dateText(lastT)}. ${stays}`].filter(Boolean),
   };
 }
 
-/** Which lifts are on the sheet, when it does not hold them all. */
-export function selectionWords({ shown, mapped, retired }: Pick<CoastFacts, 'shown' | 'mapped' | 'retired'>): string {
+/** Which lifts are on the sheet, when it does not hold them all. `lately`: every one of them was trained lately, which is said of them and not of those left out. */
+export function selectionWords({ shown, mapped, retired }: Pick<CoastFacts, 'shown' | 'mapped' | 'retired'>, lately = false): string {
   if (shown.length === mapped) return '';
   const inUse = mapped - retired;
   const gone = shown.filter(f => f.state === 'retired').length;
@@ -116,13 +118,13 @@ export function selectionWords({ shown, mapped, retired }: Pick<CoastFacts, 'sho
     : inUse === 1 ? 'The one lift in use' : `All ${plural(inUse, 'lift')} in use`;
   const past = gone === retired ? (retired === 1 ? 'the one retired lift' : `all ${retired} retired lifts`) : `the ${gone === 1 ? '' : `${gone} `}most trained of ${retired} retired lifts`;
   if (gone) return kept ? `${using} and ${past}.` : `${past[0]!.toUpperCase()}${past.slice(1)}.`;
-  return `${using}.${retired ? ` ${plural(retired, 'retired lift')} ${retired === 1 ? 'is' : 'are'} not shown.` : ''}`;
+  return `${using}${lately ? ', all trained lately' : ''}.${retired ? ` ${plural(retired, 'retired lift')} ${retired === 1 ? 'is' : 'are'} not shown.` : ''}`;
 }
 
 /** What the sheet shows, in words, for the same lifts as on the sheet. */
-export function coastWords(coast: Coast, workouts: Workout[], { kind, t }: Pick<Request, 'kind' | 't'>): { title: string; text: string } {
+export function coastWords(coast: Coast, workouts: Workout[], { kind, t, showBreaks }: Pick<Request, 'kind' | 't' | 'showBreaks'>): { title: string; text: string } {
   const facts = coastFacts(coast, workouts, t, DESIGNS[kind].limit);
-  return { title: `${titleWords(facts, t).title}, ${dateText(t)}`, text: describe(facts, t) };
+  return { title: `${titleWords(facts, t, showBreaks).title}, ${dateText(t)}`, text: describe(facts, t) };
 }
 
 /** A lift with many weights gets more shore, within limits, so that every name has room. */
@@ -220,7 +222,7 @@ function nameBay(sheet: Sheet, colours: Palette, { facts, x, w }: Bay, { base, u
   const [low, high] = [weightText(weights[0]!, units), weightText(weights.at(-1)!, units)];
   const wet = facts.tide[0]! > 0;
   const sub = sheet.wrap(wet ? (low === high ? `${low} ${units}` : `${low} to ${high} ${units}`) : `Last done ${dateText(facts.lastT)}`, width, 2, { size: design.sub });
-  const gap = 11 * u;
+  const gap = 15 * u;
   const room = design.names - gap - sub.length * design.sub * 1.12;
   const { lines, size } = design.nameSizes.map(s => sheet.fit(facts.lift.title, width, 3, [s], 'bold'))
     .find((name, i, all) => i === all.length - 1 || (name.lines.length <= 3 && !name.lines.at(-1)!.endsWith('\u2026') && name.lines.length * name.size * 1.02 <= room && fitsWords(sheet, facts.lift.title, name.size, width)))!;
@@ -259,17 +261,18 @@ function foot(sheet: Sheet, colours: Palette, facts: CoastFacts, workouts: Worko
   const days = blueDays(shown);
   const size = design.key;
   const record = design.strip > 0;
+  // New ground is a colour of the rose alone, which says so itself.
   const entries: KeyEntry[] = [
+    { fill: colours.ink, sign: 'line', text: 'Best so far' },
     ...waterKey(colours, days && `${LATELY.blue(days, request.t)}${days.includes(' ') ? ', by lift' : ''}`, record),
     ...(recordHasLand(shown.map(f => f.lift), facts.firstT, request.t) ? [{ fill: colours.shore, text: LATELY.green }] : []),
     ...(shown.some(f => f.state === 'retired') ? [{ fill: colours.muted, text: 'Retired lift' }] : []),
     { fill: colours.land, text: 'Never done' },
-    ...(facts.newGround.size ? [{ fill: colours.accent, text: 'New ground' }] : []),
   ];
   if (g.line) entries.push({ fill: colours.ink, sample: '- -', text: g.line });
   const end = key(sheet, colours, entries, { x: box.x, y: box.y + size * 1.9, w: box.w }, size);
   const strip = { x: box.x, y: box.y + box.h - design.strip - size * 0.4, w: box.w, h: design.strip };
-  tideRecord(sheet, colours, shown.map(f => f.lift), workouts, { from: facts.firstT, to: request.t }, strip, request.kind === 'square' ? 0.85 : g.u, design.points);
+  tideRecord(sheet, colours, shown.map(f => f.lift), workouts, { from: facts.firstT, to: request.t }, strip, request.kind === 'square' ? 0.85 : g.u, design.points, request.showBreaks);
   if (request.kind !== 'print') return;
 
   const small = 33;

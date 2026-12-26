@@ -174,7 +174,7 @@ describe('numbers', () => {
     expect(facts.wetAnywhere).toBe(0);
     expect(facts.pause).toMatchObject({ day: 34, days: 45, ongoing: false });
     expect(facts.workouts).toBe(sample.filter(w => Date.parse(w.start) <= t).length);
-    const svg = composePoster(faces, 'story', base({ t }), '');
+    const svg = composePoster(faces, 'story', base({ t, showBreaks: true }), '');
     expect(svg).toContain(`<title>45-day\u00a0break, ${dateText(t)}</title>`);
     expect(desc(svg)).toContain('. 0 trained lately.');
   });
@@ -235,6 +235,24 @@ describe('what the all-lifts sheet says about its choice', () => {
     expect(words(some(10, 'active'), 58, 39)).toBe('The 10 most trained of 19 lifts in use. 39 retired lifts are not shown.');
     expect(words([...some(19, 'active'), 'retired'], 58, 39)).toBe('All 19 lifts in use and the most trained of 39 retired lifts.');
     expect(words([...some(5, 'resting'), 'retired', 'retired'], 8, 2)).toBe('The 5 most trained of 6 lifts in use and all 2 retired lifts.');
+  });
+
+  it('says that lifts were trained lately only of the ones it holds', () => {
+    const lately = (shown: string[], mapped: number, retired: number) =>
+      selectionWords({ shown: shown.map(state => ({ state })) as never, mapped, retired }, true).replaceAll('\u00a0', ' ');
+    expect(lately(some(10, 'active'), 58, 39)).toBe('The 10 most trained of 19 lifts in use, all trained lately. 39 retired lifts are not shown.');
+    const words = drawnOn('square', base({})).words.join(' ');
+    expect(words).toContain('The 10 most trained of 19 lifts in use, all trained lately. 39 retired lifts are not shown.');
+    expect(words).not.toContain('All were trained lately');
+  });
+
+  it('explains the thick line, and names new ground only beside the rose, which is all that has its colour', () => {
+    for (const kind of KINDS) {
+      const { words } = drawnOn(kind, base({}));
+      expect(words).toContain('Best so far');
+      expect(words).not.toContain('New ground');
+      expect(words).toContain('In colour: new ground');
+    }
   });
 
   it.each([10, 20, 36])('is true of the sample with room for %i', limit => {
@@ -343,6 +361,33 @@ describe('a moment', () => {
       for (const kind of KINDS) expectWellFormed(composePoster(faces, kind, { coast, workouts, lift, moment: { workoutId: lift.marks.at(-1)!.workoutId }, t: FIXTURE_NOW, units: 'lb', theme: 'day', caption: '<b>&' }, ''));
     }
   }, 60_000);
+});
+
+describe('breaks in training', () => {
+  const AWAY = new Date(2025, 10, 20, 12).getTime();
+  const lat = liftNamed('Lat Pulldown (Cable)');
+  const rope = liftNamed('Triceps Rope Pushdown');
+  const pictures: [string, Partial<PosterOptions>][] = [
+    ['one lift', { lift: lat }], ['one lift inside a break', { lift: lat, t: AWAY }],
+    ['one session', { lift: rope, moment: { workoutId: 'sample-0591', set: { kg: 40, reps: 20 } } }],
+    ['all lifts', {}], ['all lifts inside a break', { t: AWAY }],
+  ];
+  const everything = (kind: PosterKind, options: PosterOptions) =>
+    [...drawnOn(kind, options).words, composePoster(faces, kind, options, '').match(/<title>.*?<\/desc>/s)![0], describePoster(kind, options)].join(' ').replaceAll('\u00a0', ' ');
+
+  it.each(pictures)('are on no poster of %s unless asked for', (_, over) => {
+    for (const kind of KINDS) {
+      expect(everything(kind, base(over))).not.toMatch(/-day break|\bbreaks?\b|Day \d+ of/i);
+      expect(everything(kind, base({ ...over, showBreaks: true }))).toContain('-day break');
+    }
+  });
+
+  it('leave the usual heading for a date inside one', () => {
+    const words = everything('story', base({ t: AWAY }));
+    expect(words).toContain('A chart of');
+    expect(words).toContain('20 lifts, 20 Nov 2025');
+    expect(words).toContain('Last workout 17 Oct 2025.');
+  });
 });
 
 describe('the key', () => {
@@ -537,7 +582,7 @@ describe('a lift poster that explains itself', () => {
 
 describe('the coast poster', () => {
   it('says how to read it, but not of a single lift', () => {
-    const rule = 'Each stretch of coast is one lift. Further from the middle bar means more reps.';
+    const rule = 'Each stretch is one lift. Further from the middle bar means more reps.';
     for (const kind of KINDS) expect(drawnOn(kind, base()).words.join(' ')).toContain(rule);
     const one = { ...sampleCoast, lifts: sampleCoast.lifts.slice(0, 1) };
     expect(drawnOn('print', base({ coast: one })).words.join(' ')).not.toContain('middle bar');
