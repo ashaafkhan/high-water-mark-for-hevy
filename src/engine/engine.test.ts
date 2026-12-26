@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { lifterNames, lifters } from '../../tests/fixtures/lifters';
 import type { Corner, Lift, LiftSet, Mark, SetType, Workout, WorkoutExercise } from '../types';
 import { engine } from './index';
+import { tooLight } from './light';
 
 const DAY = 86_400_000;
 const T0 = new Date(2026, 0, 1, 12).getTime();
@@ -96,9 +97,11 @@ function expectLiftMatchesBruteForce(lift: Lift, times: number[]) {
     }
   }
   expectJustPast(lift);
-  const suspects = lift.marks.filter((m, i) => i > 0
-    && lift.marks.slice(0, i).every(e => m.kg > e.kg * 1.6 + 0.05)
-    && lift.marks.slice(i + 1).every(l => l.kg + 0.05 < m.kg * 0.85));
+  // The rule for a set that is too light has its own tests in src/app/typo.test.ts.
+  const light = tooLight(lift.marks);
+  const suspects = lift.marks.filter((m, i) => m === light || (lift.marks.slice(0, i).some(e => e !== light)
+    && lift.marks.slice(0, i).every(e => e === light || m.kg > e.kg * 1.6 + 0.05)
+    && lift.marks.slice(i + 1).every(l => l.kg + 0.05 < m.kg * 0.85)));
   expect(lift.suspects).toEqual(suspects);
 }
 
@@ -181,6 +184,12 @@ describe('buildCoast', () => {
     expect(only(bench([[60, 8]], [[100, 8]], [[90, 8]])).suspects).toEqual([]);
     expect(only(bench([[60, 8]], [[100, 8]], [[120, 8]])).suspects).toEqual([]);
     expect(only(bench([[50, 8]], [[80, 8]])).suspects).toEqual([]);
+  });
+
+  it('does not hold a normal set against a slip far too light that came first', () => {
+    const lift = only(bench([[7, 10], [50, 5]], [[40, 10]], [[40, 10]], [[40, 10]], [[40, 10]]));
+    expect(lift.suspects.map(m => m.kg)).toEqual([7]);
+    expect(only(bench([[7, 10], [50, 5]], [[400, 10]], [[40, 10]], [[40, 10]], [[40, 10]])).suspects.map(m => m.kg)).toEqual([7, 400]);
   });
 
   it('forgets a hidden set everywhere', () => {
@@ -315,6 +324,18 @@ function expectReportsMatchBruteForce(workouts: Workout[]) {
   }
 }
 
+/** How many times longer building takes than copying the same workouts, both at their fastest. A busy or slow computer slows both alike. */
+function timesACopy(workouts: Workout[]): number {
+  const best = [Infinity, Infinity];
+  const jobs = [() => engine.buildCoast(workouts), () => JSON.parse(JSON.stringify(workouts)) as unknown];
+  for (let i = 0; i < 25; i++) jobs.forEach((job, n) => {
+    const start = performance.now();
+    job();
+    best[n] = Math.min(best[n]!, performance.now() - start);
+  });
+  return best[0]! / best[1]!;
+}
+
 describe('against brute force', () => {
   it.each([1, 2, 3, 4, 5, 6])('agrees on random data, seed %i', seed => {
     const workouts = randomWorkouts(seed, 80, 3, 4);
@@ -324,14 +345,8 @@ describe('against brute force', () => {
     expectReportsMatchBruteForce(workouts);
   });
 
-  it('builds 700 workouts in well under 100 ms', () => {
-    const workouts = randomWorkouts(9, 700, 6, 4);
-    const times = Array.from({ length: 5 }, () => {
-      const start = performance.now();
-      engine.buildCoast(workouts);
-      return performance.now() - start;
-    });
-    expect(Math.min(...times)).toBeLessThan(60);
+  it('builds 700 workouts about as fast as it copies them', () => {
+    expect(timesACopy(randomWorkouts(9, 700, 6, 4))).toBeLessThan(2);
   });
 });
 
@@ -358,9 +373,8 @@ describe.skipIf(!existsSync(exportFile))('against a real export', () => {
   it('agrees with brute force and stays fast', () => {
     const workouts = loadExport();
     expect(workouts.length).toBeGreaterThan(500);
-    const start = performance.now();
     const coast = engine.buildCoast(workouts);
-    expect(performance.now() - start).toBeLessThan(100);
+    expect(timesACopy(workouts)).toBeLessThan(2);
 
     const mappable = workouts.flatMap(w => w.exercises).flatMap(e => e.sets)
       .filter(s => s.type !== 'warmup' && (s.kg ?? 0) > 0 && (s.reps ?? 0) >= 1);
