@@ -1,22 +1,28 @@
 import { insights } from '../adapters/insights';
 import type { Book } from '../book';
+import { calledStory, calledWords, cardDate, inOrder, LIFT_ORDERS, type LiftOrder } from '../called';
 import { keepRoom, shortKey, SmallMaps, type KeyItem } from '../chart';
 import { createCoastline } from '../coastline';
 import type { Context, View } from '../context';
 import { button, h, name, swap } from '../dom';
-import { date, dayOf, endOfDay, isoDay, list, plural, setText } from '../format';
-import { groundStory, groundWords } from '../ground';
+import { date, dayOf, endOfDay, isoDay, plural } from '../format';
 import { awayCaption, groundLine, heading, latestGround, liftHref, notMapped } from '../parts';
 import { openPicker } from '../picker';
 import { posterButton } from '../poster-button';
+import { quietSessions, quietWords } from '../records';
 import { createTimeline } from '../timeline';
-import { breakAt, breakWords, captionWords, coastCaption, coastRule, coastWindow, coastWords, groundTaken, heaviestWords, isLevel, levelWords, liftNow, tileWords } from '../words';
+import { breakAt, breakWords, captionWords, cardWords, coastCaption, coastRule, coastWindow, coastWords, groundTaken, isLevel, levelWords, liftNow, tileWords } from '../words';
 import type { Lift } from '../../types';
 import { emptyView, unmappableView } from './states';
 
 /** Past this many stretches the names no longer fit along the shore. */
 const MOST_ON_COAST = 24;
 const MOST_ON_PHONE = 12;
+/** With fewer sessions of new ground than this there is nothing to tell yet. */
+const LEAST_SESSIONS = 5;
+
+/** How the cards in use are ordered. It holds for this visit only, so it is neither stored nor in the address. */
+let order: LiftOrder = 'trained';
 
 /** Where each lift stands at the end of the timeline. The order stays put while the timeline moves, so nothing jumps. */
 function groupsOf(book: Book): { id: string; title: string; text: string; lifts: Lift[] }[] {
@@ -29,14 +35,15 @@ function groupsOf(book: Book): { id: string; title: string; text: string; lifts:
   ].filter(g => g.lifts.length > 0);
 }
 
-/** What a chart of the heaviest weight alone would not show. Null when there is too little to tell. */
+/** New ground that was no best for weight, set volume or estimated max. Null when there is too little to tell, and in the sample, where the start page tells it. */
 function storyOf(book: Book): HTMLElement | null {
-  const story = groundStory(book);
-  const words = groundWords(story);
-  if (!words || !story.latest) return null;
+  if (book.sample) return null;
+  const found = quietSessions(book);
+  const words = quietWords(found, LEAST_SESSIONS);
+  if (!words || !found.latestId) return null;
   return h('section', { class: 'story' },
-    h('h2', {}, 'What a heaviest-weight chart misses'),
-    h('p', {}, words, ' Latest example: ', h('a', { href: book.sessionHref(story.latest) }, date(Date.parse(book.workout(story.latest)!.start))), '.'));
+    h('h2', {}, 'New ground that is easy to miss'),
+    h('p', {}, words, ' Latest example: ', h('a', { href: book.sessionHref(found.latestId) }, date(Date.parse(book.workout(found.latestId)!.start))), '.'));
 }
 
 /** What the colours and signs of the coastline mean, at one moment. `lately` is empty when nothing is blue. The first two are all it takes to start. */
@@ -80,6 +87,10 @@ export function liftsView(ctx: Context, book: Book): View {
     return h('li', { class: 'tile' }, link);
   };
   const groups = groupsOf(book);
+  const current = groups.find(g => g.id === 'current')?.lifts ?? [];
+  const called = calledStory(current, book.now);
+  /** Without the control there is one order only, whatever was chosen for another history. */
+  const by = (): LiftOrder => (called ? order : 'trained');
   const inUse = groups.filter(g => g.id !== 'retired').flatMap(g => g.lifts);
   const most = matchMedia('(max-width: 599px)').matches ? MOST_ON_PHONE : MOST_ON_COAST;
   /** The lifts the words are about. The picture may have room for only some of them. */
@@ -90,14 +101,36 @@ export function liftsView(ctx: Context, book: Book): View {
   latest.before(h('p', { class: 'rule' }, coastRule(along.length, told.length)));
 
   const sections = groups.map(g => {
-    const list = h('ul', {}, g.lifts.map(tile));
+    // The end of the timeline decides the order, so the cards stay where they are in a replay.
+    const list = h('ul', {}, (g.id === 'current' ? inOrder(current, by(), book.now) : g.lifts).map(tile));
     // With other maps to look at, the long tail of retired lifts waits behind one line.
     const folded = g.id === 'retired' && inUse.length > 0;
     const swatch = g.id === 'retired' && h('span', { class: 'key retired-swatch', 'aria-hidden': 'true' }, h('span', { class: 'swatch' }));
     return h('section', { class: `tiles tiles-${g.id}` },
       (groups.length > 1 || g.id !== 'current') && h('div', { class: 'tiles-head' }, h('h2', {}, g.title, swatch), g.text && h('p', {}, g.text)),
+      g.id === 'current' && calledHead(list),
       folded ? h('details', { class: 'fold' }, h('summary', {}, `Show ${plural(g.lifts.length, 'retired lift')}`), list) : list);
   });
+
+  /** What moved lately, what has not for longest, and the order of the cards below. */
+  function calledHead(cards: HTMLElement): HTMLElement | null {
+    if (!called) return null;
+    const { count, longest } = calledWords(called);
+    const pick = (id: LiftOrder, said: string) => {
+      order = id;
+      // The same cards move, so their maps stay drawn.
+      const cardOf = new Map(tiles.map(({ lift, link }) => [lift, link.parentElement!]));
+      cards.append(...inOrder(current, id, book.now).map(lift => cardOf.get(lift)!));
+      shownDay = NaN;
+      draw(timeline?.t ?? book.now, !timeline?.playing);
+      ctx.announce(said);
+    };
+    return h('div', { class: 'called' },
+      h('p', {}, count, longest && [' ', longest.before, name(longest.lift.title), longest.after]),
+      h('div', { class: 'order', role: 'radiogroup', 'aria-labelledby': 'order-label' }, h('span', { id: 'order-label' }, 'Order'),
+        LIFT_ORDERS.map(({ id, label, said }) => h('label', {},
+          h('input', { type: 'radio', name: 'order', value: id, checked: id === order, onchange: () => pick(id, said) }), h('span', {}, label)))));
+  }
 
   const keys = [shortKey([]), shortKey([])] as const;
   const rooms = keys.map((key, i) => keepRoom(key, () => coastKeys(FULLEST)[i]!));
@@ -165,15 +198,14 @@ export function liftsView(ctx: Context, book: Book): View {
     const windows: number[] = [];
     const blue: number[] = [];
     for (const { lift, fact, heaviest, ground: taken, words, link } of tiles) {
-      const text = captionWords(lift, t);
+      const dated = current.includes(lift);
+      const text = dated ? cardDate(lift, by(), t) : captionWords(lift, t);
       if (fact.textContent !== text) fact.textContent = text;
       if (resting) link.href = hrefAt(lift, t);
       const now = liftNow(lift, book.coast, t);
-      const most = heaviestWords(lift, t, units);
-      if (heaviest.textContent !== most) heaviest.textContent = most;
-      const fresh = groundTaken(lift, now, t).slice(0, 2);
-      const news = fresh.length > 0 ? `New ground: ${list(fresh.map(c => setText(c, units)))}` : '';
-      if (taken.textContent !== news) taken.textContent = news;
+      const card = cardWords(lift, now, t, units, dated && by() === 'ground');
+      if (heaviest.textContent !== card.heaviest) heaviest.textContent = card.heaviest;
+      if (taken.textContent !== card.ground) taken.textContent = card.ground;
       if (resting) words.textContent = tileWords(lift, now, t, units);
       if (now.lastDone === null || !counted.has(lift)) continue;
       logged++;
@@ -184,7 +216,7 @@ export function liftsView(ctx: Context, book: Book): View {
       if (now.covered < now.reached) shore = true;
       if (now.covered > 0) {
         blue.push(now.window);
-        if (fresh.length > 0) ground = true;
+        if (groundTaken(lift, now, t).length > 0) ground = true;
       }
     }
     const headline = coastWords({ lifts: told.length, logged, lately, only });
@@ -211,8 +243,8 @@ export function liftsView(ctx: Context, book: Book): View {
         h('div', { class: 'coast-foot' },
           h('p', { class: 'soft' }, `${coastCaption(along.length, inUse.length, lifts.length - inUse.length, book.now)} Pick a stretch to open its lift, or choose it from the list below.`),
           lifts.length > 6 && button('Find a lift', () => openPicker(book, null), { class: 'btn' }))),
-      ...(story ? [story] : []),
       ...sections,
+      ...(story ? [story] : []),
       h('div', { class: 'page-line' }, posterButton(ctx, book, null, () => timeline?.t ?? book.now)),
       ...[notMapped(book, book.notMapped)].filter(el => el !== null),
     ],

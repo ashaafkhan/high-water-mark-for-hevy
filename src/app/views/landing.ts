@@ -3,10 +3,10 @@ import { createChart, fullestKey, keepRoom, shortKeyOf, updateShortKey } from '.
 import type { Context, Notice, View } from '../context';
 import { button, h, name, swap } from '../dom';
 import { date, dayOf, plural } from '../format';
-import { groundStory, groundWords } from '../ground';
-import { SAMPLE_GROUND, TELLS } from '../pages';
+import { LEDE, SAMPLE_GROUND, TELLS } from '../pages';
 import { awayCaption, firstLift, heading, liftHref } from '../parts';
 import { reducedMotion } from '../prefs';
+import { quietSessions, quietWords } from '../records';
 import { hrefOf } from '../router';
 import { createSummary } from '../summary';
 import { createTimeline, type Timeline } from '../timeline';
@@ -41,17 +41,21 @@ const TOUCHES = ['pointerdown', 'click', 'keydown', 'wheel', 'touchmove'];
 
 /** What the map tells, in three items. The room for the count is kept while the sample loads, so nothing below moves. */
 function tellsSection(): { el: HTMLElement; count(book: Book | null): void } {
-  const counted = h('span', { class: 'pending' }, SAMPLE_GROUND);
+  const words = h('span', {}, SAMPLE_GROUND);
+  const example = h('a', { href: hrefOf({ page: 'session', sample: true }), class: 'link' }, 'See one of them');
+  const counted = h('span', { class: 'pending' }, words, ' ', example);
   const item = ([term, text]: readonly [string, string], more?: Node) => h('div', {}, h('dt', {}, term), h('dd', {}, text, more));
-  const progress = item(TELLS.progress, counted);
+  const notices = item(TELLS.notices, counted);
   return {
     el: h('section', { class: 'cartouche', 'aria-labelledby': 'tells' },
       h('h2', { id: 'tells' }, 'What the map tells you'),
-      h('dl', {}, item(TELLS.record), progress, item(TELLS.lately))),
+      h('dl', {}, item(TELLS.record), notices, item(TELLS.lately))),
     count(book) {
-      const words = book && groundWords(groundStory(book));
-      if (!words) return progress.remove();
-      counted.textContent = words;
+      const found = book && quietSessions(book);
+      const text = found && quietWords(found);
+      if (!text) return notices.remove();
+      words.textContent = text;
+      example.href = book.sessionHref(found.latestId!);
       counted.classList.remove('pending');
     },
   };
@@ -197,7 +201,7 @@ export function landingView(ctx: Context): View {
           notice && h('p', { class: 'notice', role: 'status' }, NOTICES[notice]),
           notice === 'unfinished' && button('Try again', () => void ctx.disconnect(), { class: 'btn notice-again' }),
           heading('A map of how far each lift has reached.'),
-          h('p', { class: 'landing-lede' }, 'The most reps you have done at every weight, what you did lately, and the day you first got there.'),
+          h('p', { class: 'landing-lede' }, LEDE),
           h('div', { class: 'row' }, open === false ? sample(true) : [connect(), sample(false)])),
         figure,
         h('div', { class: 'landing-more' },
