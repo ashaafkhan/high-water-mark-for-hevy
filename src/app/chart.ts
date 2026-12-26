@@ -84,16 +84,18 @@ export interface KeyItem {
   colour: 'water' | 'shore' | 'land' | 'retired' | 'ink' | 'accent';
   text: string;
   count?: number;
+  /** For `text`: a number that is underlined on this map. */
+  sign?: number;
 }
-const keyLine = ({ kind, colour, text, count }: KeyItem) => h('li', { class: `key-${kind}`, 'data-colour': `--map-${colour}` },
-  h('span', { class: 'swatch', 'aria-hidden': count === undefined && 'true' }, count ?? (kind === 'text' ? '7' : undefined)), ' ', h('span', {}, text));
+const keyLine = ({ kind, colour, text, count, sign }: KeyItem) => h('li', { class: `key-${kind}`, 'data-colour': `--map-${colour}` },
+  h('span', { class: 'swatch', 'aria-hidden': count === undefined && 'true' }, count ?? sign), ' ', h('span', {}, text));
 /** The colours and signs of a map in one or two rows, for next to it. */
 export const shortKey = (items: KeyItem[]): HTMLElement => h('ul', { class: 'key key-row' }, items.map(keyLine));
 
 /** The counts of the lift's latest day carry a line below them, or a ring. */
 function latestDay(lift: Lift, t: number, counts: Counts, session: boolean): KeyItem {
   const [kind, sign] = counts === 'dots' ? ['ring', 'Ringed'] as const : ['text', 'Underlined'] as const;
-  return { kind, colour: 'ink', text: `${sign}: ${session ? 'this session' : `latest day, ${date(lift.marks.findLast(m => m.t <= t)!.t)}`}` };
+  return { kind, colour: 'ink', sign: kind === 'text' ? busiestSpot(lift, t, true)?.sets : undefined, text: `${sign}: ${session ? 'this session' : `latest day, ${date(lift.marks.findLast(m => m.t <= t)!.t)}`}` };
 }
 
 /** What the two lines above the map do not say: the other colours, one example of the rule and one real count. Only what is true at `t`. */
@@ -121,6 +123,7 @@ export function keyItems(book: Book, { lift, t, units, session }: Scene, counts:
 }
 export const shortKeyOf = (book: Book, scene: Scene, counts: Counts): HTMLElement => shortKey(keyItems(book, scene, counts));
 
+const widthOf = ({ text, count, sign }: KeyItem) => `${count ?? sign ?? ''}${text}`.length;
 /** The key at its fullest: every item that comes up while this lift's timeline runs, each with its longest words. */
 export function fullestKey(book: Book, scene: Scene, counts: Counts): HTMLElement {
   const { lift } = scene;
@@ -131,7 +134,7 @@ export function fullestKey(book: Book, scene: Scene, counts: Counts): HTMLElemen
     for (const item of keyItems(book, { ...scene, t }, counts)) {
       const place = item.kind !== 'fill' ? item.kind : item.colour === 'retired' ? 'shore' : item.colour;
       const before = longest.get(place);
-      if (!before || item.text.length > before.text.length) longest.set(place, item);
+      if (!before || widthOf(item) > widthOf(before)) longest.set(place, item);
     }
   }
   return shortKey([...longest.values()]);
