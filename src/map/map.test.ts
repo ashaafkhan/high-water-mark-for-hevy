@@ -262,7 +262,7 @@ describe('describe', () => {
 
   it('says so when the tide is out, when a lift is retired, and before the first set', () => {
     const t = pulldown.lastT + 90 * DAY;
-    expect(describeMap(pulldown, engine, { t, units: 'kg' })).toContain('there is no current tide');
+    expect(describeMap(pulldown, engine, { t, units: 'kg' })).toContain('nothing counts as done lately');
     expect(describeMap(pulldown, engine, { t, units: 'kg', retired: true })).toContain(`Retired. Last done ${dateText(pulldown.lastT)}.`);
     expect(describeMap(pulldown, engine, { t: pulldown.firstT - DAY, units: 'kg' })).toContain('No sets by then');
   });
