@@ -1,6 +1,6 @@
 # High Water Mark for Hevy
 
-A map of how far each lift has reached: every weight and rep count you have matched or beaten in Hevy, and the date you first got there.
+Hevy lists your heaviest weight for each rep count. This draws those records as one shape, with the date you reached each part and how much of it you matched lately.
 
 An independent companion for Hevy. Not made, sponsored or endorsed by Hevy.
 
@@ -14,12 +14,12 @@ Weight runs across, reps run up. One set of 40 kg × 12 also covers everything l
 - **Blank** has never been done.
 - **Dark red** is new ground.
 
-An estimated one-rep max sees only the peak. The map also shows the 40 kg × 20 that no single number would mention.
+The app also points out new ground that was no new best for weight, set volume or estimated max (Epley formula). In the sample, 65 kg × 15 on Seated Shoulder Press is one such set.
 
 ## Pages
 
-- **Session**: what one workout added, and what sits just past the mark.
-- **All lifts**: your lifts joined into one coastline, with a timeline you can play.
+- **Session**: what one workout added and, for a lift's latest session, what sits just past the mark.
+- **All lifts**: your lifts joined into one coastline, with a timeline you can play. The small maps can be ordered by most trained or by latest new ground.
 - **One lift**: the full map. Tap a spot to see when it was first reached.
 - **Posters**: a session, a lift or the whole coast, made in the browser.
 
